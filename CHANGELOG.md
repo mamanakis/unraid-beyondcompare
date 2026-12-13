@@ -1,5 +1,9 @@
 # Changelog
 -------------
+2026-12-13
+Beyond Compare V 5.2.8-33052
+
+-------------
 2026-12-06
 Beyond Compare V 5.2.8-33052
 
