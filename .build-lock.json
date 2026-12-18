@@ -1,0 +1,19 @@
+{
+  "bootstrapped": false,
+  "updated_at": "1970-01-01T00:00:00Z",
+  "scooter_gpg_fingerprint": "EC34ED227AFAE3F2B3C901B6C1A7237B88298120",
+  "bcompare": {
+    "version": "",
+    "deb_sha256": ""
+  },
+  "variants": {
+    "kasmvnc": {
+      "base_image": "ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble",
+      "base_digest": ""
+    },
+    "novnc": {
+      "base_image": "jlesage/baseimage-gui:ubuntu-24.04-v4",
+      "base_digest": ""
+    }
+  }
+}
