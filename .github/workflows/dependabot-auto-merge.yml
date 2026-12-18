@@ -1,0 +1,55 @@
+name: Dependabot Auto-Merge
+
+on:
+  workflow_run:
+    workflows: ["Docker Image CI"]
+    types:
+      - completed
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    steps:
+      - name: Approve and squash-merge passing Dependabot PR
+        env:
+          GH_REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ secrets.AUTOMERGE_PAT || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          PR_JSON=$(gh pr list --repo "$GH_REPO" --head "$HEAD_BRANCH" --state open --json number,url,author --jq '.[0] // empty')
+          if [ -z "$PR_JSON" ]; then
+            echo "No open pull request found for branch ${HEAD_BRANCH}; skipping."
+            exit 0
+          fi
+
+          PR_AUTHOR=$(echo "$PR_JSON" | jq -r '.author.login')
+          PR_URL=$(echo "$PR_JSON" | jq -r '.url')
+
+          if [ "$PR_AUTHOR" != "app/dependabot" ] && [ "$PR_AUTHOR" != "dependabot[bot]" ]; then
+            echo "PR author is '${PR_AUTHOR}', not Dependabot; skipping auto-merge."
+            exit 0
+          fi
+
+          echo "Approving passing Dependabot PR: ${PR_URL}"
+          gh pr review --approve "$PR_URL" || echo "::notice::Approval skipped (enable 'Allow GitHub Actions to create and approve pull requests' if required)."
+
+          echo "Merging verified commit ${HEAD_SHA} on ${PR_URL}..."
+          if gh pr merge --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
+            echo "Successfully squash-merged ${PR_URL}."
+          elif gh pr merge --auto --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
+            echo "Enabled GitHub auto-merge for ${PR_URL}."
+          else
+            echo "::warning::Merge blocked by GitHub permissions. Because Dependabot modified .github/workflows/, add a Fine-Grained PAT secret named AUTOMERGE_PAT with Contents, Pull requests, and Workflows (Read & write) permissions."
+            exit 1
+          fi

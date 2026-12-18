@@ -6,17 +6,29 @@ on:
     paths-ignore:
       - 'README.md'
       - 'CHANGELOG.md'
+      - '*.xml'
+      - '.github/dependabot.yml'
+      - '.github/workflows/dependabot-auto-merge.yml'
   pull_request:
     branches: [ "main" ]
     paths-ignore:
       - 'README.md'
       - 'CHANGELOG.md'
+      - '*.xml'
+      - '.github/dependabot.yml'
+      - '.github/workflows/dependabot-auto-merge.yml'
   schedule:
     - cron: '21 3 * * 0'
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
+  packages: write
+  security-events: write
 
 jobs:
   build:
@@ -25,66 +37,171 @@ jobs:
       - name: Check out the repo
         uses: actions/checkout@v6
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Set registry metadata
+        id: meta
+        env:
+          GH_OWNER: ${{ github.repository_owner }}
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          OWNER_LC=$(echo "$GH_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "owner_lc=${OWNER_LC}" >> "$GITHUB_OUTPUT"
+          echo "ghcr_repo=ghcr.io/${OWNER_LC}/beyondcompare" >> "$GITHUB_OUTPUT"
+
+          if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then
+            DH_USER_LC=$(echo "$DH_USER" | tr '[:upper:]' '[:lower:]')
+            echo "use_dockerhub=true" >> "$GITHUB_OUTPUT"
+            echo "dockerhub_repo=${DH_USER_LC}/beyondcompare" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_dockerhub=false" >> "$GITHUB_OUTPUT"
+            echo "dockerhub_repo=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Check KasmVNC base image
         id: check_base_kasmvnc
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
         uses: lucacome/docker-image-update-checker@v3
         with:
           base-image: ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble
-          image: ${{ secrets.DOCKERHUB_USERNAME }}/beyondcompare:latest
+          image: ${{ steps.meta.outputs.ghcr_repo }}:latest
 
       - name: Check noVNC base image
         id: check_base_novnc
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
         uses: lucacome/docker-image-update-checker@v3
         with:
           base-image: jlesage/baseimage-gui:ubuntu-24.04-v4
-          image: ${{ secrets.DOCKERHUB_USERNAME }}/beyondcompare:novnc
+          image: ${{ steps.meta.outputs.ghcr_repo }}:novnc
 
       - name: Check Beyond Compare version
         id: check_app
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GHCR_REPO: ${{ steps.meta.outputs.ghcr_repo }}
         run: |
-          set -e
-          CURRENT=$(docker run --rm ${{ secrets.DOCKERHUB_USERNAME }}/beyondcompare:latest dpkg-query -W -f='${Version}' bcompare 2>/dev/null || echo "none")
-          LATEST=$(docker run --rm -e DEBIAN_FRONTEND=noninteractive ubuntu:latest bash -c "apt-get update -qq && apt-get install -y wget gnupg2 -qq > /dev/null && wget -qO /etc/apt/trusted.gpg.d/scootersoftware.asc https://www.scootersoftware.com/DEB-GPG-KEY-scootersoftware.asc && wget -qO /etc/apt/sources.list.d/scootersoftware.list https://www.scootersoftware.com/scootersoftware.list && apt-get update -qq && apt-cache policy bcompare | grep Candidate | awk '{print \$2}'")
-          
-          if [ "$CURRENT" != "$LATEST" ]; then
-            echo "needs_update=true" >> $GITHUB_OUTPUT
-            echo "version=$LATEST" >> $GITHUB_OUTPUT
-          else
-            echo "needs_update=false" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          CURRENT="none"
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            if command -v skopeo >/dev/null 2>&1; then
+              CURRENT=$(skopeo inspect "docker://${GHCR_REPO}:latest" 2>/dev/null | jq -r '.Labels["org.opencontainers.image.version"] // empty' | tr -d '[:space:]' || true)
+            fi
+            if [ -z "$CURRENT" ]; then
+              docker pull -q "${GHCR_REPO}:latest" 2>/dev/null || true
+              CURRENT=$(docker run --rm --entrypoint dpkg-query "${GHCR_REPO}:latest" -W -f='${Version}' bcompare 2>/dev/null | tr -d '[:space:]' || echo "none")
+            fi
+            [ -z "$CURRENT" ] && CURRENT="none"
           fi
 
-      - name: Evaluate Build Requirements
+          LATEST=$(curl -fsSL -A "Mozilla/5.0" "https://www.scootersoftware.com/dists/bcompare4/non-free/binary-amd64/Packages" 2>/dev/null | awk '/^Package: bcompare$/{f=1} f && /^Version:/{print $2; exit}' | tr -d '[:space:]' || true)
+
+          if [ -z "$LATEST" ]; then
+            LATEST=$(docker run --rm -e DEBIAN_FRONTEND=noninteractive ubuntu:24.04 bash -c "
+              apt-get update -qq &&
+              apt-get install -y --no-install-recommends wget gnupg2 ca-certificates -qq > /dev/null &&
+              install -m 0755 -d /etc/apt/keyrings &&
+              wget -U 'Mozilla/5.0' -qO /etc/apt/keyrings/scootersoftware.asc https://www.scootersoftware.com/DEB-GPG-KEY-scootersoftware.asc &&
+              chmod a+r /etc/apt/keyrings/scootersoftware.asc &&
+              echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/scootersoftware.asc] https://www.scootersoftware.com/ bcompare4 non-free' > /etc/apt/sources.list.d/scootersoftware.list &&
+              apt-get update -qq &&
+              apt-cache policy bcompare | awk '/Candidate:/ {print \$2}'
+            " | tr -d '[:space:]')
+          fi
+
+          if [ -z "$LATEST" ] || [ "$LATEST" = "(none)" ]; then
+            echo "::error::Failed to retrieve candidate Beyond Compare version from APT."
+            exit 1
+          fi
+
+          echo "Current version: $CURRENT"
+          echo "Latest version:  $LATEST"
+          echo "version=$LATEST" >> "$GITHUB_OUTPUT"
+
+          if [ "$CURRENT" != "$LATEST" ]; then
+            echo "needs_update=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs_update=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Evaluate Build Requirements & Tags
         id: eval
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BC_VER: ${{ steps.check_app.outputs.version }}
+          APP_NEEDS_UPDATE: ${{ steps.check_app.outputs.needs_update }}
+          KASM_BASE_UPDATE: ${{ steps.check_base_kasmvnc.outputs.needs-updating }}
+          NOVNC_BASE_UPDATE: ${{ steps.check_base_novnc.outputs.needs-updating }}
+          GHCR_REPO: ${{ steps.meta.outputs.ghcr_repo }}
+          USE_DH: ${{ steps.meta.outputs.use_dockerhub }}
+          DH_REPO: ${{ steps.meta.outputs.dockerhub_repo }}
         run: |
+          set -euo pipefail
           BUILD_KASMVNC="false"
           BUILD_NOVNC="false"
           REASON=""
-          
-          if [ "${{ github.event_name }}" == "push" ] || [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+
+          if [ "$EVENT_NAME" == "push" ] || [ "$EVENT_NAME" == "pull_request" ] || [ "$EVENT_NAME" == "workflow_dispatch" ]; then
             BUILD_KASMVNC="true"
             BUILD_NOVNC="true"
-            REASON="Manual trigger or source code update"
-          elif [ "${{ steps.check_app.outputs.needs_update }}" == "true" ]; then
+            REASON="Manual trigger or source code update (BC ${BC_VER})"
+          elif [ "$APP_NEEDS_UPDATE" == "true" ]; then
             BUILD_KASMVNC="true"
             BUILD_NOVNC="true"
-            REASON="Beyond Compare V ${{ steps.check_app.outputs.version }}"
+            REASON="Beyond Compare V ${BC_VER}"
           else
-            if [ "${{ steps.check_base_kasmvnc.outputs.needs-updating }}" == "true" ]; then
+            if [ "$KASM_BASE_UPDATE" == "true" ]; then
               BUILD_KASMVNC="true"
               REASON="Base image (KasmVNC) updated. "
             fi
-            if [ "${{ steps.check_base_novnc.outputs.needs-updating }}" == "true" ]; then
+            if [ "$NOVNC_BASE_UPDATE" == "true" ]; then
               BUILD_NOVNC="true"
               REASON="${REASON}Base image (noVNC) updated."
             fi
           fi
-          
-          echo "build_kasmvnc=$BUILD_KASMVNC" >> $GITHUB_OUTPUT
-          echo "build_novnc=$BUILD_NOVNC" >> $GITHUB_OUTPUT
-          echo "reason=$REASON" >> $GITHUB_OUTPUT
 
-      - name: Log in to Docker Hub
-        if: steps.eval.outputs.build_kasmvnc == 'true' || steps.eval.outputs.build_novnc == 'true'
+          echo "build_kasmvnc=$BUILD_KASMVNC" >> "$GITHUB_OUTPUT"
+          echo "build_novnc=$BUILD_NOVNC" >> "$GITHUB_OUTPUT"
+          echo "reason=$REASON" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "tags_kasmvnc<<EOF"
+            echo "${GHCR_REPO}:latest"
+            echo "${GHCR_REPO}:kasmvnc"
+            echo "${GHCR_REPO}:${BC_VER}-kasmvnc"
+            if [ "$USE_DH" == "true" ]; then
+              echo "${DH_REPO}:latest"
+              echo "${DH_REPO}:kasmvnc"
+              echo "${DH_REPO}:${BC_VER}-kasmvnc"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "tags_novnc<<EOF"
+            echo "${GHCR_REPO}:novnc"
+            echo "${GHCR_REPO}:${BC_VER}-novnc"
+            if [ "$USE_DH" == "true" ]; then
+              echo "${DH_REPO}:novnc"
+              echo "${DH_REPO}:${BC_VER}-novnc"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub (Optional)
+        if: github.event_name != 'pull_request' && steps.meta.outputs.use_dockerhub == 'true' && (steps.eval.outputs.build_kasmvnc == 'true' || steps.eval.outputs.build_novnc == 'true')
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -95,50 +212,159 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ./kasmvnc
-          push: true
+          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
           pull: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/beyondcompare:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/beyondcompare:kasmvnc
+          build-args: |
+            BC_VERSION=${{ steps.check_app.outputs.version }}
+          cache-from: type=gha,scope=kasmvnc
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=kasmvnc' || '' }}
+          labels: |
+            org.opencontainers.image.title=Beyond Compare 5 (KasmVNC)
+            org.opencontainers.image.version=${{ steps.check_app.outputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: ${{ steps.eval.outputs.tags_kasmvnc }}
+
+      - name: Scan KasmVNC image with Trivy
+        if: steps.eval.outputs.build_kasmvnc == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.ghcr_repo }}:kasmvnc
+          format: 'sarif'
+          output: 'trivy-kasmvnc.sarif'
+          severity: 'CRITICAL,HIGH'
+          limit-severities-for-sarif: true
+          ignore-unfixed: true
+          exit-code: '0'
+
+      - name: Upload KasmVNC Trivy results to GitHub Security
+        if: steps.eval.outputs.build_kasmvnc == 'true'
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: 'trivy-kasmvnc.sarif'
+          category: 'trivy-kasmvnc'
 
       - name: Build and push noVNC
         if: steps.eval.outputs.build_novnc == 'true'
         uses: docker/build-push-action@v7
         with:
           context: ./novnc
-          push: true
+          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
           pull: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/beyondcompare:novnc
+          build-args: |
+            BC_VERSION=${{ steps.check_app.outputs.version }}
+          cache-from: type=gha,scope=novnc
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=novnc' || '' }}
+          labels: |
+            org.opencontainers.image.title=Beyond Compare 5 (noVNC)
+            org.opencontainers.image.version=${{ steps.check_app.outputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: ${{ steps.eval.outputs.tags_novnc }}
+
+      - name: Scan noVNC image with Trivy
+        if: steps.eval.outputs.build_novnc == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.ghcr_repo }}:novnc
+          format: 'sarif'
+          output: 'trivy-novnc.sarif'
+          severity: 'CRITICAL,HIGH'
+          limit-severities-for-sarif: true
+          ignore-unfixed: true
+          exit-code: '0'
+          skip-setup-trivy: ${{ steps.eval.outputs.build_kasmvnc == 'true' }}
+
+      - name: Upload noVNC Trivy results to GitHub Security
+        if: steps.eval.outputs.build_novnc == 'true'
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: 'trivy-novnc.sarif'
+          category: 'trivy-novnc'
+
+      - name: Prune GHCR version tags (>= 1 year old)
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER_LC: ${{ steps.meta.outputs.owner_lc }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
+          BC_VER: ${{ steps.check_app.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$OWNER_TYPE" = "Organization" ]; then
+            API_SCOPE="orgs"
+          else
+            API_SCOPE="users"
+          fi
+
+          VERSIONS_JSON=$(gh api --paginate "/${API_SCOPE}/${OWNER_LC}/packages/container/beyondcompare/versions?per_page=100" -q '.[]' 2>/dev/null | jq -s '.' || echo "[]")
+
+          CANDIDATES=$(echo "$VERSIONS_JSON" | jq -r --arg bc_ver "$BC_VER" '
+            [
+              .[]
+              | select((.metadata.container.tags // [] | length) > 0)
+              | select(
+                  (.metadata.container.tags | all(
+                    . != "latest" and
+                    . != "kasmvnc" and
+                    . != "novnc" and
+                    . != $bc_ver and
+                    . != ($bc_ver + "-kasmvnc") and
+                    . != ($bc_ver + "-novnc")
+                  ))
+                )
+            ]
+            | sort_by(.updated_at) | reverse
+            | .[4:]
+            | .[]
+            | select((now - (.updated_at | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601)) >= 31536000)
+            | "\(.id)\t\(.updated_at)\t\(.metadata.container.tags | join(","))"
+          ')
+
+          if [ -z "$CANDIDATES" ]; then
+            echo "No GHCR version tags >= 1 year old eligible for pruning."
+            exit 0
+          fi
+
+          while IFS=$'\t' read -r VERSION_ID UPDATED_AT TAGS; do
+            [ -z "$VERSION_ID" ] && continue
+            echo "Pruning GHCR version ${VERSION_ID} (tags: ${TAGS}, updated: ${UPDATED_AT})..."
+            gh api -X DELETE "/${API_SCOPE}/${OWNER_LC}/packages/container/beyondcompare/versions/${VERSION_ID}" \
+              || echo "::warning::Skipped deleting version ${VERSION_ID} (${TAGS})."
+          done <<< "$CANDIDATES"
 
       - name: Update Changelog
-        if: steps.eval.outputs.build_kasmvnc == 'true' || steps.eval.outputs.build_novnc == 'true'
+        if: github.event_name != 'pull_request' && (steps.eval.outputs.build_kasmvnc == 'true' || steps.eval.outputs.build_novnc == 'true')
+        env:
+          REASON: ${{ steps.eval.outputs.reason }}
         run: |
-          set -e
-          DATE=$(date +'%Y-%m-%d')
-          
+          set -euo pipefail
+          DATE=$(date -u +'%Y-%m-%d')
+
           if [ ! -f CHANGELOG.md ]; then
-            echo "# Changelog" > CHANGELOG.md
-            echo "" >> CHANGELOG.md
+            printf "# Changelog\n\n" > CHANGELOG.md
           fi
-          
+
           {
             echo "-------------"
             echo "$DATE"
-            echo "${{ steps.eval.outputs.reason }}"
+            echo "$REASON"
             echo ""
           } > new_entry.txt
-          
+
           head -n 1 CHANGELOG.md > temp_changelog.md
           cat new_entry.txt >> temp_changelog.md
           tail -n +2 CHANGELOG.md >> temp_changelog.md
-          
+
           head -n 500 temp_changelog.md > CHANGELOG.md
-          rm temp_changelog.md new_entry.txt
-          
+          rm -f temp_changelog.md new_entry.txt
+
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
           git add CHANGELOG.md
-          
+
           git commit -m "docs: prepend build log for $DATE [skip ci]" || echo "No changes to commit"
           git push

@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>BeyondCompare-noVNC</Name>
+  <Repository>ghcr.io/your-github-username/beyondcompare:novnc</Repository>
+  <Registry>https://github.com/your-github-username/unraid-beyondcompare/pkgs/container/beyondcompare</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Project>https://www.scootersoftware.com/</Project>
+  <Overview>Lightweight Beyond Compare 5 container (~300 MB) running in a minimal noVNC/Xvfb web interface. Replace 'your-github-username' (all lowercase) in the Repository field with your GitHub account name.</Overview>
+  <Category>Tools:Utilities</Category>
+  <WebUI>http://[IP]:[PORT:5800]</WebUI>
+  <Icon>https://www.scootersoftware.com/images/media_BeyondCompareIcon512x512.png</Icon>
+  <ExtraParams/>
+
+  <Config Name="WebUI Port" Target="5800" Default="5800" Mode="tcp" Description="noVNC HTTP WebUI Port" Type="Port" Display="always" Required="true" Mask="false">5800</Config>
+  <Config Name="Storage" Target="/storage" Default="/mnt/user/" Mode="rw" Description="Host path to Unraid shares/array to compare" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/</Config>
+  <Config Name="Remote Shares (Optional)" Target="/remotes" Default="" Mode="rw,slave" Description="Optional: Enter /mnt/remotes/ to compare external SMB/NFS shares mounted via the Unassigned Devices plugin (leave blank if unused)" Type="Path" Display="always" Required="false" Mask="false"/>
+  <Config Name="AppData Config" Target="/config" Default="/mnt/user/appdata/beyondcompare" Mode="rw" Description="Persistent configuration, sessions, and Beyond Compare 5 license storage" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/beyondcompare</Config>
+  <Config Name="USER_ID" Target="USER_ID" Default="99" Mode="" Description="User ID (Unraid nobody=99)" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="GROUP_ID" Target="GROUP_ID" Default="100" Mode="" Description="Group ID (Unraid users=100)" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="002" Mode="" Description="File creation umask (002 ensures group write compatibility with Unraid SMB shares)" Type="Variable" Display="advanced" Required="false" Mask="false">002</Config>
+  <Config Name="Keep App Running" Target="KEEP_APP_RUNNING" Default="1" Mode="" Description="Automatically relaunch Beyond Compare if the window is accidentally closed (1=enabled, 0=disabled)" Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>
+</Container>
