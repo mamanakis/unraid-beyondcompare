@@ -1,122 +1,110 @@
 # Unraid Beyond Compare 5
 
-[![Docker Image CI](https://github.com/your-github-username/unraid-beyondcompare/actions/workflows/docker-build.yml/badge.svg)](https://github.com/your-github-username/unraid-beyondcompare/actions/workflows/docker-build.yml)
+[![PR Verification](https://github.com/mamanakis/unraid-beyondcompare/actions/workflows/ci-pr-verify.yml/badge.svg)](https://github.com/mamanakis/unraid-beyondcompare/actions/workflows/ci-pr-verify.yml)
+[![Release Container Images](https://github.com/mamanakis/unraid-beyondcompare/actions/workflows/cd-release.yml/badge.svg)](https://github.com/mamanakis/unraid-beyondcompare/actions/workflows/cd-release.yml)
 
-This repository provides a hardened, zero-configuration CI/CD build chain to build private, Unraid-compatible Docker containers for **Beyond Compare 5**.
+This repository provides a hardened, lockfile-driven CI/CD pipeline to build, verify, sign, and maintain private, Unraid-compatible **HTTPS-only** Docker containers for **Beyond Compare 5**.
 
-The pipeline builds, smoke-tests, and vulnerability-scans two distinct container variants—each equipped with GPG-fingerprint-pinned APT installation, Docker `HEALTHCHECK` probes, read-only default array mounts, optional WebUI authentication, and preconfigured Unraid v2 XML templates in `templates/`:
+The pipeline builds, smoke-tests, and vulnerability-scans two distinct container variants—each equipped with GPG-fingerprint + SHA-256 `.deb` verification, keyless SLSA provenance & Sigstore Cosign signing, Docker `HEALTHCHECK` probes, explicit Read-Only share mounts, isolated AppData directories, and Unraid v2 XML templates in `templates/`:
 
 ### KasmVNC Build (High Performance — Default)
-* Wraps the official Beyond Compare 5 package inside `ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble`.
-* Delivers high-framerate streaming over HTTPS (`3001`), bidirectional clipboard synchronization, dynamic window resizing, KasmVNC Basic Authentication (`CUSTOM_USER` / `PASSWORD`), and an Openbox right-click recovery menu.
+* Wraps Beyond Compare 5 inside `ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble` (digest-pinned in `build-lock.json`).
+* **HTTPS-Only (`3001`):** Plain HTTP port `3000` is stripped inside the container image and at startup; supports bidirectional HTTPS clipboard sync, required Basic Authentication (`CUSTOM_USER` / `PASSWORD`), custom Let's Encrypt TLS certificates (`/config/ssl/`), and an Openbox right-click recovery menu.
 * Footprint: ~1.1–1.2 GB extracted.
 
 ### noVNC Build (Lightweight)
-* Wraps Beyond Compare 5 inside `jlesage/baseimage-gui:ubuntu-24.04-v4`.
-* Uses a minimal `Xvfb` display server with TLS enabled by default (`SECURE_CONNECTION=1` on port `5800`), VNC password support (`VNC_PASSWORD`), and automatic app-restart (`KEEP_APP_RUNNING=1`).
+* Wraps Beyond Compare 5 inside `jlesage/baseimage-gui:ubuntu-24.04-v4` (digest-pinned in `build-lock.json`).
+* **HTTPS-Only (`5800`):** Bakes `SECURE_CONNECTION=1` and `VNC_LOCALHOST_ONLY=1` directly into the image so external unencrypted HTTP and raw VNC (`5900`) are disabled; supports required `VNC_PASSWORD` auth, hot-reloaded Let's Encrypt TLS certificates (`/config/certs/`), and automatic app-restart (`KEEP_APP_RUNNING=1`).
 * Footprint: ~300 MB extracted.
 
-### Supported Docker Tags & Retention Policy
-* `latest` or `kasmvnc`: Pulls the KasmVNC performance variant *(retained indefinitely)*.
-* `novnc`: Pulls the resource-optimized `jlesage` lightweight variant *(retained indefinitely)*.
-* `<version>-kasmvnc` / `<version>-novnc` (e.g., `5.2.8-33052-kasmvnc`): Immutable version-pinned tags generated automatically on every build for deterministic rollbacks.
-  * **1-Year Retention Policy:** Historical version-pinned tags on `ghcr.io` are automatically pruned once they reach **1 year (`365 days`)** of age. Rolling tags (`latest`, `kasmvnc`, `novnc`), the currently active Beyond Compare version, and at least the **4 newest historical version tags** (2 per variant) are always protected from deletion.
+### Supported Docker Tags & Safe Retention Policy
+* `latest` or `kasmvnc`: Rolling KasmVNC variant *(retained indefinitely)*.
+* `novnc`: Rolling `jlesage` lightweight variant *(retained indefinitely)*.
+* `<version>-kasmvnc` / `<version>-novnc` (e.g., `5.2.8-33052-kasmvnc`): Current release tags for a Beyond Compare version.
+* `<version>-<git_sha>-kasmvnc` / `<version>-<git_sha>-novnc` (e.g., `5.2.8-33052-a1b2c3d-kasmvnc`): **Truly immutable build-specific rollback tags** that are never overwritten when upstream base images rebuild.
+* **Safe Per-Variant Retention (`prune-ghcr.yml`):** Defaults to **Dry-Run mode** (previewing candidates in the Job Summary). When live deletion is enabled (`GHCR_PRUNE_ENABLED=true`), it strictly allowlists `<version>-*-(kasmvnc|novnc)` tags, protects rolling/active tags plus at least the **2 newest historical versions per variant**, and prunes historical tags `>= 365 days` old.
 
 ---
 
-## 🛡️ Security Architecture
+## 🛡️ Defense-in-Depth Security & Pipeline Architecture
 
-1. **Read-Only Default Storage & Scoped Write Paths:** Both Unraid templates mount `/mnt/user/` to `/storage` as **Read-Only (`ro`)** by default so accidental edits or misclicks cannot modify your array, while providing an optional `/storage-rw` mount for explicitly scoped merge/sync folders.
-2. **Encrypted WebUI & Defense-in-Depth Auth:** Unauthenticated HTTP port `3000` is removed from the KasmVNC template; both variants default to HTTPS (`3001` on KasmVNC, `5800` with `SECURE_CONNECTION=1` on noVNC) and expose masked password fields (`PASSWORD` / `VNC_PASSWORD`).
-3. **GPG Fingerprint Pinning & Provenance:** Scooter Software's official APT signing key is verified against its full 40-character fingerprint (`EC34ED227AFAE3F2B3C901B6C1A7237B88298120`) before installation and scoped strictly via `Signed-By` in `/etc/apt/keyrings/scootersoftware.gpg`. Base image digests, `bcompare` versions, and published image digests are recorded in OCI labels and GitHub Actions **Job Summaries** (`$GITHUB_STEP_SUMMARY`) with zero automated commits pushed back to `main`.
-4. **Automated Action SHA Pinning (`pinact`) + 7-Day Supply-Chain Cooldown:** `pinact` resolves floating GitHub Action tags into 40-character commit SHAs with verified `# vX.Y.Z` comments via Pull Request, while both `.pinact.yaml` (`min_age: 7`) and Dependabot (`cooldown: default-days: 7`) enforce a **7-day quarantine** on brand-new upstream releases (verified CVE security advisories still open immediately).
-5. **Least-Privilege Split CI & Pre-Publish Trivy Scanning:** Pull requests and `main` builds execute an isolated `validate` job (`contents: read`) that runs Trivy IaC (`Dockerfile`) checks, builds both variants locally, asserts `dpkg-query` package versions, and scans both images for `CRITICAL`/`HIGH` vulnerabilities and secrets **before** the `publish` job can push to any registry.
-6. **Independent Variant Self-Healing:** Scheduled runs inspect `:kasmvnc` and `:novnc` OCI manifests independently—distinguishing first-run `404`s from registry errors—so if one variant ever fails to publish, the next scheduled run automatically detects and rebuilds the stale variant.
+| Workflow | Environment / Scope | Purpose |
+|---|---|---|
+| `ci-pr-verify.yml` -> `_reusable-verify.yml` | `development` (Read-Only) | Runs on every PR/`merge_group` to `main`. Validates XML templates, runs Trivy IaC `Dockerfile` checks, verifies GPG fingerprint + `.deb` SHA-256, smoke-tests binaries + HTTPS-only config, and scans built images (`vuln,secret`) before merge. Reports **`gate / Build verification`**. |
+| `cd-release.yml` -> `_reusable-publish.yml` | `release` (`main` Only) | Triggers **only** when `build-lock.json`, `kasmvnc/**`, or `novnc/**` changes on `main` (routine Dependabot/workflow updates **never** rebuild or push images). Publishes outdated/missing variants independently and signs digests keylessly via GitHub SLSA Provenance + Sigstore Cosign. |
+| `update-lockfile.yml` | Scheduled (`Sun 03:21 UTC`) | Resolves GPG-signed Scooter Software APT `.deb` version + SHA-256 and upstream base-image `sha256` digests into root `build-lock.json` via PR (with native auto-merge), and triggers recovery if `:kasmvnc` or `:novnc` is missing in `ghcr.io`. |
+| `pinact.yml` | Scheduled (`Sun 02:30 UTC`) | Pins floating GitHub Action tags to 40-character commit SHAs with `# vX.Y.Z` reverse-lookup comments (`min_age: 7` in `.pinact.yaml`) via PR. |
+| `dependabot.yml` + `dependabot-auto-merge.yml` | Scheduled (`Sun 03:00 UTC`) | Batches routine weekly GitHub Actions updates into **1 single PR** after a **7-day supply-chain cooldown** (`cooldown: default-days: 7`), while allowing verified CVE security updates through immediately. |
+| `prune-ghcr.yml` | Scheduled (`1st of Month`) | Generates a per-variant retention table in `$GITHUB_STEP_SUMMARY` (Dry-Run by default until `vars.GHCR_PRUNE_ENABLED == 'true'`). |
 
 ---
 
 ## ⚙️ Setting Up Your Private Build Chain
 
-> **Important EULA & Package Visibility Notice:** While this Git repository contains only MIT-licensed build recipes (`Dockerfile`s, workflows, and XML templates), **the built container images contain the installed proprietary Beyond Compare 5 binary and Scooter Software icon inside their OCI layers**. Keep your `ghcr.io` package (and any optional Docker Hub repository) set to **Private** for personal/internal use unless you have independently verified redistribution terms with Scooter Software.
+> **Important EULA & Package Visibility Notice:** While this Git repository contains only MIT-licensed build recipes (`Dockerfile`s, workflows, lockfiles, and XML templates), **the built container images contain the installed proprietary Beyond Compare 5 binary and Scooter Software icon inside their OCI layers**. Keep your `ghcr.io` package (and any optional Docker Hub repository) set to **Private** for personal/internal home-network use unless you have independently verified redistribution terms with Scooter Software.
 
-### Step 1: Build to Private `ghcr.io` (Zero Secrets Required)
-1. **Fork** this repository to your GitHub account.
-2. Open the **Actions** tab in your fork (enable workflows if prompted).
-3. Select **Docker Image CI** and click **Run workflow**.
-4. Once complete, your private container package `ghcr.io/<your-github-username>/beyondcompare` is created automatically (GitHub defaults new `ghcr.io` packages to **Private**). View exact base digests, `bcompare` version, and published OCI digests directly inside the workflow run's **Summary** tab.
+### Step 1: Configure Environments, Ruleset & Secrets
+1. **Fork** this repository and update `@mamanakis` in `.github/CODEOWNERS` (and `mamanakis` in `templates/*.xml`).
+2. Run the repository's `gh` CLI bootstrap commands (or configure `Settings -> Environments` + `Settings -> Rules -> Rulesets`) to create:
+   * **`development` environment:** Open to PR branches; zero secrets.
+   * **`release` environment:** Restricted strictly to branch `main` (optional `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets live here).
+   * **`main-branch-release-gate` ruleset:** Requires PRs, linear history, `CODEOWNERS` review on `.github/` & `Dockerfile`s, and passing **`gate / Build verification`**.
+3. *(Recommended)* Under **Settings -> Secrets and variables -> Actions**, add a repository-scoped Fine-Grained PAT named **`AUTOMERGE_PAT`** (**Contents**, **Pull requests**, and **Workflows**: *Read and write*) so `update-lockfile.yml` and `pinact.yml` PRs automatically trigger `PR Verification`.
 
-### Step 2: Optional Actions Secrets
-Under **Settings > Secrets and variables > Actions** *(use **Actions secrets**, not Dependabot secrets)*:
-* **Workflow SHA-Pinning PRs & Dependabot Auto-Merge (`AUTOMERGE_PAT`):** Because GitHub blocks the default `GITHUB_TOKEN` from pushing or merging changes to `.github/workflows/`, add a repository-scoped **Fine-Grained PAT** named `AUTOMERGE_PAT` granted **Contents**, **Pull requests**, and **Workflows** (*Read and write*) permissions. Both `pinact.yml` (opening SHA-pinning PRs) and `dependabot-auto-merge.yml` (squash-merging passing Dependabot PRs) share this single secret.
-* **Optional Docker Hub Dual-Publishing:** Create a **private** `beyondcompare` repository on [Docker Hub](https://hub.docker.com/) and add `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (Read & Write PAT).
-
-### Automated Weekly Schedule
-* **Sundays at 02:30 UTC (`Pin GitHub Actions (pinact)`):** Scans `.github/workflows/*.yml` for any unpinned tags, resolves them via the GitHub API to 40-character commit SHAs with `# vX.Y.Z` reverse-lookup comments (`min_age: 7`), and opens/updates a PR for review (can also be triggered manually via **Run workflow** right after adding new actions).
-* **Sundays at 03:00 UTC (`Dependabot`):** Checks for updates to SHA-pinned GitHub Actions that have cleared the **7-day supply-chain cooldown** (`cooldown: default-days: 7`), runs the `validate` build + Trivy scan on the PR, and squash-merges once `"Docker Image CI"` succeeds.
-* **Sundays at 03:21 UTC (`Docker Image CI`):** Independently checks both `:kasmvnc` and `:novnc` against Scooter Software's APT repository and upstream base image digests, rebuilds/scans any outdated variant, uploads `trivy-kasmvnc` and `trivy-novnc` SARIF reports to **Security > Code scanning** (gracefully skipped on private repos without GHAS), writes build provenance to the **Job Summary**, and prunes `ghcr.io` version tags `>= 365 days` old.
+### Step 2: Bootstrap `build-lock.json` & Publish Initial Images
+1. Open the **Actions** tab, select **Update Build Lockfile**, and click **Run workflow**.
+2. That run verifies Scooter Software's GPG fingerprint (`EC34ED227AFAE3F2B3C901B6C1A7237B88298120`), writes the live `bcompare` version, `.deb` SHA-256, and upstream base-image digests into root `build-lock.json`, opens a PR, runs **`gate / Build verification`** in `development`, and auto-merges into `main`.
+3. Upon merge to `main`, **Release Container Images** automatically publishes and signs both `:latest` (`:kasmvnc`) and `:novnc` in your private `ghcr.io/mamanakis/beyondcompare` registry.
+4. Verify SLSA build provenance at any time with:
+   ```bash
+   gh attestation verify oci://ghcr.io/mamanakis/beyondcompare:latest --owner mamanakis
+   ```
 
 ---
 
-## 🚀 Installing on Unraid
+## 🚀 Installing on Unraid (Home Network HTTPS Setup)
 
 ### 1. Authenticate Unraid to Your Private `ghcr.io` Package
-Because your `ghcr.io` package stays **Private** by default, authenticate your Unraid server once so Docker can pull updates seamlessly:
-1. On GitHub, go to **Settings > Developer settings > Personal access tokens > Tokens (classic)** and generate a token with **`read:packages`** scope only.
-2. Open an Unraid terminal (or configure `/boot/config/go` to persist across Unraid reboots) and run:
+1. Create a GitHub Personal Access Token (classic) with **`read:packages`** scope only.
+2. On Unraid, log in via `--password-stdin` (and persist `/root/.docker/config.json` via `/boot/config/go` with `chmod 600`):
    ```bash
-   echo "YOUR_READ_PACKAGES_PAT" | docker login ghcr.io -u your-github-username --password-stdin
+   echo "YOUR_READ_PACKAGES_PAT" | docker login ghcr.io -u mamanakis --password-stdin
    ```
-   *(To persist across Unraid reboots without storing cleartext commands in history, copy `/root/.docker/config.json` onto `/boot/config/docker-ghcr-auth.json` and restore it to `/root/.docker/config.json` in `/boot/config/go` with `chmod 600`).*
 
-*(Optional Public Badges: Only if you have verified redistribution permission and intentionally set your `ghcr.io` package to Public, `ghcr-badge.egpl.dev` badges can query image tags/sizes without authentication).*
+### 2. Add Your Chosen Template from `templates/`
+* **High-Performance Variant (`latest` / `kasmvnc`):** `templates/unraid-dockerMan-template.xml` (`PUID`/`PGID`, HTTPS-only port `3001`, AppData `/mnt/user/appdata/beyondcompare-kasmvnc`)
+* **Lightweight Variant (`novnc`):** `templates/unraid-dockerMan-template-novnc.xml` (`USER_ID`/`GROUP_ID`, HTTPS-only port `5800`, AppData `/mnt/user/appdata/beyondcompare-novnc`)
 
-### 2. Add Your Chosen Template
-* **High-Performance Variant (`latest` / `kasmvnc`):** `templates/unraid-dockerMan-template.xml` (`PUID`/`PGID`, HTTPS port `3001`)
-* **Lightweight Variant (`novnc`):** `templates/unraid-dockerMan-template-novnc.xml` (`USER_ID`/`GROUP_ID`, HTTPS port `5800`)
+1. Copy your chosen XML file(s) from `templates/` to `/boot/config/plugins/dockerMan/templates-user/`.
+2. In Unraid **Docker -> Add Container**, select **`BeyondCompare`** or **`BeyondCompare-noVNC`**.
+3. Replace `mamanakis` (**all lowercase**) in **Repository**.
+4. Enter a required **WebUI Password** (`PASSWORD` on KasmVNC, or `VNC_PASSWORD` on noVNC).
+5. Select specific Unraid shares for **Primary Compare Share (`/storage`, Read-Only)** (and optional **Secondary Compare Share `/storage-2`**) rather than mounting `/mnt/user/` root so `appdata` remains isolated from the desktop session.
+6. *(Optional)* Map a specific destination folder to **Writable Sync Target (`/storage-rw`)** only when actively merging or syncing files.
 
-1. Copy your chosen XML file(s) from `templates/` to your Unraid flash drive at:
-   `/boot/config/plugins/dockerMan/templates-user/`
-2. In the Unraid WebGUI, open **Docker > Add Container** and select **`BeyondCompare`** or **`BeyondCompare-noVNC`**.
-3. Replace `your-github-username` (**all lowercase**) in **Repository**:
-   * **KasmVNC:** `ghcr.io/your-github-username/beyondcompare:latest`
-   * **noVNC:** `ghcr.io/your-github-username/beyondcompare:novnc`
-4. **Set a WebUI Password** (`PASSWORD` on KasmVNC, or `VNC_PASSWORD` on noVNC).
-5. *(Optional)* Set **Writable Sync Target (`/storage-rw`)** to a specific share (e.g., `/mnt/user/backups/`) if you plan to copy, sync, or delete files rather than only comparing them.
-6. *(Optional)* Set **Remote Shares (`/remotes`)** to `/mnt/remotes/` if comparing external SMB/NFS shares mounted via Unraid's **Unassigned Devices** plugin.
-7. Click **Apply**. Unraid's Docker tab will report **`(healthy)`** within ~30 seconds.
+### 3. Home-LAN Let's Encrypt TLS & Remote Access
+> **⚠️ Network Security Warning:** Built-in KasmVNC Basic Auth and `jlesage` VNC password auth (truncated at 8 characters by the RFB protocol) are strictly for **trusted home-LAN defense-in-depth**. Never port-forward `3001` or `5800` to the internet; use **WireGuard / Tailscale VPN** or an MFA-protected HTTPS reverse proxy (SWAG, Caddy, Traefik + Authelia/Authentik).
 
-### 3. Accessing the WebUI Safely
-> **⚠️ Network Security Warning:** Built-in desktop authentication (KasmVNC HTTP Basic Auth and `jlesage` VNC password auth—which the RFB/VNC protocol truncates at 8 characters) is designed strictly for **trusted LAN defense-in-depth**. **Never port-forward `3001` or `5800` directly to the internet.** For remote access, always connect through **WireGuard / Tailscale VPN** or place the container behind an authenticated HTTPS reverse proxy with MFA (e.g., Authelia, Authentik, Pangolin, or Cloudflare Access).
+To eliminate self-signed browser warnings on your home LAN without opening router ports, issue a certificate via **ACME `DNS-01`** (e.g., SWAG, Nginx Proxy Manager, or `acme.sh`) and either proxy to the container or sync `fullchain.pem` + `privkey.pem` directly into AppData using the Unraid **User Scripts** sync job:
+* **KasmVNC native cert paths:** `/mnt/user/appdata/beyondcompare-kasmvnc/ssl/cert.pem` & `cert.key`
+* **noVNC native cert paths:** `/mnt/user/appdata/beyondcompare-novnc/certs/web-fullchain.pem` & `web-privkey.pem` *(auto-reloaded every 60s)*
 
-* **KasmVNC (`BeyondCompare`):** Open `https://<UNRAID-IP>:3001`, accept the local self-signed TLS certificate, and sign in with `CUSTOM_USER` (default `bcadmin`) and your `PASSWORD`.
-  * *Tip:* Right-click anywhere on the desktop background -> **Beyond Compare 5** to relaunch the app if closed.
-* **noVNC (`BeyondCompare-noVNC`):** Open `https://<UNRAID-IP>:5800` (`SECURE_CONNECTION=1` enables self-signed HTTPS by default) and enter your `VNC_PASSWORD`. If port `5800` is already used on Unraid, change the **Host Port** to an open port such as `5805`.
+### Volume Mappings & Permissions
 
-### Volume Mappings, Remote Shares & Permissions
-
-| Template Field | Container Path | Default Host Path | Default Access Mode | Purpose |
+| Template Field | Container Path | Default Host Path | Access Mode | Purpose |
 |---|---|---|---|---|
-| **Storage (Read-Only)** | `/storage` | `/mnt/user/` | `Read Only` (`ro`) | Safe, non-destructive comparison across all Unraid shares. |
-| **Writable Sync Target (Optional)** | `/storage-rw` | *(Blank)* | `Read/Write` (`rw`) | Optional scoped path (e.g., `/mnt/user/backups/`) for active file merges/syncs. |
-| **Remote Shares (Optional)** | `/remotes` | *(Blank)* | `Read Only - Slave` (`ro,slave`) | Optional `/mnt/remotes/` mount for **Unassigned Devices** SMB/NFS shares (`rw,slave` if writing). |
-| **AppData Config** | `/config` | `/mnt/user/appdata/beyondcompare` | `Read/Write` (`rw`) | Stores your Beyond Compare 5 license (`BC5Key.txt`), sessions, and preferences. |
-
-* **UID/GID Mapping Parity:** KasmVNC uses `PUID=99` / `PGID=100` while `jlesage` noVNC uses `USER_ID=99` / `GROUP_ID=100`, both matching Unraid's `nobody:users` alongside `UMASK=002` so files written to `/storage-rw` remain editable over Unraid SMB shares.
-* **Why Slave Propagation on `/remotes`?** `ro,slave` ensures external SMB/NFS shares mounted or reconnected in Unassigned Devices appear dynamically inside `/remotes` without restarting the container. Switch the path mode in Unraid's template editor to `Read/Write - Slave` (`rw,slave`) only when intentionally syncing changes onto remote shares.
+| **Primary Compare Share** | `/storage` | *(Explicit Share)* | `Read Only` (`ro`) | Required non-destructive share mount (avoids exposing `/mnt/user/appdata`). |
+| **Secondary Compare Share** | `/storage-2` | *(Blank)* | `Read Only` (`ro`) | Optional second share for side-by-side Read-Only comparison. |
+| **Writable Sync Target** | `/storage-rw` | *(Blank)* | `Read/Write` (`rw`) | Opt-in scoped share (e.g., `/mnt/user/backups/`) for active merges/syncs. |
+| **Remote Shares** | `/remotes` | *(Blank)* | `Read Only - Slave` (`ro,slave`) | Optional `/mnt/remotes/` mount for **Unassigned Devices** SMB/NFS shares. |
+| **AppData Config** | `/config` | Variant-specific `appdata` | `Read/Write` (`rw`) | Isolated per-variant runtime config, TLS certs, saved sessions, and `BC5Key.txt`. |
 
 ---
 
-## 🔑 Licensing
+## 🔑 Licensing & Legal Disclaimer
 
-1. Open the WebUI (`https://<UNRAID-IP>:3001` for KasmVNC, or `https://<UNRAID-IP>:5800` for noVNC).
-2. In Beyond Compare, click **Help > Enter Key...** and paste your Beyond Compare 5 license key.
+Open `https://<UNRAID-IP>:3001` (KasmVNC) or `https://<UNRAID-IP>:5800` (noVNC) and enter your key via **Help -> Enter Key...**.
 
-Because `/config` maps to `/mnt/user/appdata/beyondcompare`, your license and saved sessions persist across image updates. *(If running both variants simultaneously, assign a separate `/mnt/user/appdata/beyondcompare-novnc` path to the second container).*
+**Build Recipes & Templates (MIT License):** All `Dockerfile`s, GitHub Actions workflows, lockfiles, and Unraid `XML` templates in this repository are released under the [MIT License](LICENSE).
 
----
-
-## ⚖️ Legal & Disclaimer
-
-**Build Recipes & Templates (MIT License):** All `Dockerfile`s, GitHub Actions workflows, Dependabot configurations, and Unraid `XML` templates in this repository are open-source under the [MIT License](LICENSE).
-
-**Beyond Compare 5 (Proprietary):** During container builds, the CI pipeline installs the unmodified evaluation package of Beyond Compare 5 and WebUI icon directly from official Scooter Software servers (`scootersoftware.com`). While no proprietary binaries, icons, or license keys are stored in this Git repository, **resulting OCI container images built by CI contain Scooter Software software and assets**—keep built container packages **Private** for licensed personal/internal use unless redistribution is explicitly permitted by Scooter Software. Users are responsible for supplying a valid Beyond Compare 5 license key after evaluation. Independent project; not affiliated with or endorsed by Scooter Software.
+**Beyond Compare 5 (Proprietary):** Container builds install the unmodified evaluation package of Beyond Compare 5 and WebUI icon from official Scooter Software servers (`scootersoftware.com`). Because **built OCI container images contain Scooter Software binaries and assets**, keep published container packages **Private** for licensed internal use unless redistribution is explicitly authorized by Scooter Software. Independent project; not affiliated with or endorsed by Scooter Software.

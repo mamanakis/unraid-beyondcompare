@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 🔒 Report a Security Vulnerability (Private)
+    url: https://github.com/mamanakis/unraid-beyondcompare/security/advisories/new
+    about: Privately report security issues in Dockerfiles, workflows, or Unraid XML templates per SECURITY.md.
+  - name: 🛠️ Upstream Beyond Compare 5 Application Support
+    url: https://www.scootersoftware.com/support
+    about: Report bugs in the proprietary Beyond Compare 5 application binary directly to Scooter Software.

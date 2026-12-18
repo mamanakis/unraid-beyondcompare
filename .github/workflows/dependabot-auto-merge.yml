@@ -2,54 +2,68 @@ name: Dependabot Auto-Merge
 
 on:
   workflow_run:
-    workflows: ["Docker Image CI"]
+    workflows: ["PR Verification"]
     types:
       - completed
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
+    name: Queue Passing Dependabot PR for Native Auto-Merge
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     if: >
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     steps:
-      - name: Approve and squash-merge passing Dependabot PR
+      - name: Enable native auto-merge on verified Dependabot PR
         env:
           GH_REPO: ${{ github.repository }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          AUTO_APPROVE: ${{ vars.DEPENDABOT_AUTO_APPROVE }}
           GH_TOKEN: ${{ secrets.AUTOMERGE_PAT || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
-          PR_JSON=$(gh pr list --repo "$GH_REPO" --head "$HEAD_BRANCH" --state open --json number,url,author --jq '.[0] // empty')
+          PR_JSON=$(gh pr list --repo "$GH_REPO" --head "$HEAD_BRANCH" --state open --json number,url,author,headRefOid --jq '.[0] // empty')
           if [ -z "$PR_JSON" ]; then
-            echo "No open pull request found for branch ${HEAD_BRANCH}; skipping."
+            echo "No open pull request found for branch '${HEAD_BRANCH}'; skipping."
             exit 0
           fi
 
-          PR_AUTHOR=$(echo "$PR_JSON" | jq -r '.author.login')
-          PR_URL=$(echo "$PR_JSON" | jq -r '.url')
+          PR_AUTHOR=$(printf '%s' "$PR_JSON" | jq -r '.author.login')
+          PR_URL=$(printf '%s' "$PR_JSON" | jq -r '.url')
+          PR_HEAD_OID=$(printf '%s' "$PR_JSON" | jq -r '.headRefOid')
 
           if [ "$PR_AUTHOR" != "app/dependabot" ] && [ "$PR_AUTHOR" != "dependabot[bot]" ]; then
-            echo "PR author is '${PR_AUTHOR}', not Dependabot; skipping auto-merge."
+            echo "PR author is '${PR_AUTHOR}', not Dependabot; skipping."
             exit 0
           fi
 
-          echo "Approving passing Dependabot PR: ${PR_URL}"
-          gh pr review --approve "$PR_URL" || echo "::notice::Approval skipped (enable 'Allow GitHub Actions to create and approve pull requests' if required)."
+          if [ "$PR_HEAD_OID" != "$HEAD_SHA" ]; then
+            echo "PR head (${PR_HEAD_OID}) changed since workflow_run SHA (${HEAD_SHA}); waiting for newer PR Verification run."
+            exit 0
+          fi
 
-          echo "Merging verified commit ${HEAD_SHA} on ${PR_URL}..."
-          if gh pr merge --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
-            echo "Successfully squash-merged ${PR_URL}."
-          elif gh pr merge --auto --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
-            echo "Enabled GitHub auto-merge for ${PR_URL}."
+          if [ "$AUTO_APPROVE" = "true" ]; then
+            echo "DEPENDABOT_AUTO_APPROVE=true; approving ${PR_URL} for commit ${HEAD_SHA}..."
+            gh pr review --approve "$PR_URL" \
+              || echo "::notice::Review approval skipped (ensure 'Allow GitHub Actions to create and approve pull requests' is enabled or AUTOMERGE_PAT is set)."
           else
-            echo "::warning::Merge blocked by GitHub permissions. Because Dependabot modified .github/workflows/, add a Fine-Grained PAT secret named AUTOMERGE_PAT with Contents, Pull requests, and Workflows (Read & write) permissions."
+            echo "Keeping human CODEOWNERS review gate active for .github/ changes (set repo variable DEPENDABOT_AUTO_APPROVE=true to auto-approve)."
+          fi
+
+          echo "Enabling GitHub Native Auto-Merge on ${PR_URL} (locked to ruleset & commit ${HEAD_SHA})..."
+          if gh pr merge --auto --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
+            echo "Native auto-merge queued for ${PR_URL} (will merge as soon as ruleset checks/reviews are satisfied)."
+          elif gh pr merge --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
+            echo "All ruleset requirements already met; squash-merged ${PR_URL}."
+          else
+            echo "::warning::Could not enable auto-merge on ${PR_URL}. Confirm 'Allow auto-merge' is enabled on the repo and AUTOMERGE_PAT has Contents, Pull requests, and Workflows (Read & write) permissions."
             exit 1
           fi
