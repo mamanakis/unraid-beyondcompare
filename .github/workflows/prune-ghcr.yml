@@ -1,0 +1,100 @@
+name: Prune Old GHCR Tags
+
+on:
+  schedule:
+    # Runs monthly on the 1st at 04:15 UTC (Dry-run unless vars.GHCR_PRUNE_ENABLED == 'true')
+    - cron: '15 4 1 * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry-run mode (preview candidates in Job Summary without deleting)'
+        required: false
+        default: true
+        type: boolean
+
+permissions: {}
+
+jobs:
+  prune:
+    name: Prune >= 1-Year Historical Version Tags (Per Variant)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Evaluate per-variant GHCR retention policy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_OWNER: ${{ github.repository_owner }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          PRUNE_ENABLED_VAR: ${{ vars.GHCR_PRUNE_ENABLED }}
+        run: |
+          set -euo pipefail
+          OWNER_LC=$(printf '%s' "$GH_OWNER" | tr '[:upper:]' '[:lower:]')
+          API_SCOPE="users"
+          [ "$OWNER_TYPE" = "Organization" ] && API_SCOPE="orgs"
+
+          DRY_RUN="true"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_DRY_RUN" = "false" ]; then
+            DRY_RUN="false"
+          elif [ "$EVENT_NAME" = "schedule" ] && [ "$PRUNE_ENABLED_VAR" = "true" ]; then
+            DRY_RUN="false"
+          fi
+
+          ACTIVE_VER=$(jq -r '.bcompare.version' build-lock.json)
+          VERSIONS_JSON=$(gh api --paginate "/${API_SCOPE}/${OWNER_LC}/packages/container/beyondcompare/versions?per_page=100" -q '.[]' 2>/dev/null | jq -s '.' || echo "[]")
+
+          # Strictly allowlist ONLY project-generated tags matching <ver>-(<sha>-)?(kasmvnc|novnc),
+          # exclude rolling/active tags, and retain the 2 newest historical versions PER VARIANT!
+          CANDIDATES=$(printf '%s' "$VERSIONS_JSON" | jq -r --arg active "$ACTIVE_VER" '
+            def variant_candidates($suffix):
+              [
+                .[]
+                | select((.metadata.container.tags // [] | length) > 0)
+                | select(.metadata.container.tags | all(
+                    test("^[0-9]+\\.[0-9]+.*-" + $suffix + "$") and
+                    (startswith($active + "-") | not)
+                  ))
+              ]
+              | sort_by(.updated_at) | reverse
+              | .[2:]
+              | .[]
+              | select((now - (.updated_at | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601)) >= 31536000)
+              | "\($suffix)\t\(.id)\t\(.updated_at)\t\(.metadata.container.tags | join(","))";
+
+            (variant_candidates("kasmvnc"), variant_candidates("novnc"))
+          ')
+
+          {
+            echo "### 🧹 GHCR Retention Report (Mode: \`$( [ "$DRY_RUN" = "true" ] && echo "DRY-RUN" || echo "LIVE DELETE" )\`)"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -z "$CANDIDATES" ]; then
+            echo "No allowlisted historical tags >= 365 days old eligible for pruning." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          {
+            echo "| Variant | Version ID | Updated At | Tags | Action |"
+            echo "|:---|:---|:---|:---|:---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while IFS=$'\t' read -r VARIANT VERSION_ID UPDATED_AT TAGS; do
+            [ -z "$VERSION_ID" ] && continue
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "[DRY-RUN] Would delete ${VARIANT} version ${VERSION_ID} (${TAGS}, updated ${UPDATED_AT})"
+              echo "| \`${VARIANT}\` | \`\\({VERSION_ID}\` \vert{} \`\\){UPDATED_AT}\` | \`\\({TAGS}\` \vert{} Dry-Run (Kept) \vert{}" >> "\\)GITHUB_STEP_SUMMARY"
+            else
+              echo "Deleting ${VARIANT} version \\({VERSION_ID} (\\){TAGS})..."
+              gh api -X DELETE "/${API_SCOPE}/\\({OWNER_LC}/packages/container/beyondcompare/versions/\\){VERSION_ID}"
+              echo "| \`${VARIANT}\` | \`\\({VERSION_ID}\` \vert{} \`\\){UPDATED_AT}\` | \`\\({TAGS}\` \vert{} Deleted \vert{}" >> "\\)GITHUB_STEP_SUMMARY"
+            fi
+          done <<<"$CANDIDATES"

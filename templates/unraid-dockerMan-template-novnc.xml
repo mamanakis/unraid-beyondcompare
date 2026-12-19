@@ -1,23 +1,27 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>BeyondCompare-noVNC</Name>
-  <Repository>ghcr.io/your-github-username/beyondcompare:novnc</Repository>
-  <Registry>https://github.com/your-github-username/unraid-beyondcompare/pkgs/container/beyondcompare</Registry>
+  <Repository>ghcr.io/mamanakis/beyondcompare:novnc</Repository>
+  <Registry>https://github.com/mamanakis/unraid-beyondcompare/pkgs/container/beyondcompare</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Project>https://www.scootersoftware.com/</Project>
-  <Overview>Lightweight Beyond Compare 5 container (~300 MB) running in a minimal noVNC/Xvfb web interface. Replace 'your-github-username' (all lowercase) in the Repository field with your GitHub account name.</Overview>
+  <Overview>Lightweight Beyond Compare 5 (~300 MB) in an HTTPS-enforced noVNC web interface (SECURE_CONNECTION=1, raw external VNC 5900 disabled). HOME LAN SECURITY: VNC_PASSWORD is required below (note VNC truncates at 8 chars); for custom Let's Encrypt TLS certs, drop web-fullchain.pem and web-privkey.pem into /config/certs/ or front with an authenticated reverse proxy / VPN. Mount specific shares Read-Only rather than /mnt/user/ root.</Overview>
   <Category>Tools:Utilities</Category>
-  <WebUI>http://[IP]:[PORT:5800]</WebUI>
+  <WebUI>https://[IP]:[PORT:5800]</WebUI>
   <Icon>https://www.scootersoftware.com/images/media_BeyondCompareIcon512x512.png</Icon>
   <ExtraParams/>
 
-  <Config Name="WebUI Port" Target="5800" Default="5800" Mode="tcp" Description="noVNC HTTP WebUI Port" Type="Port" Display="always" Required="true" Mask="false">5800</Config>
-  <Config Name="Storage" Target="/storage" Default="/mnt/user/" Mode="rw" Description="Host path to Unraid shares/array to compare" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/</Config>
-  <Config Name="Remote Shares (Optional)" Target="/remotes" Default="" Mode="rw,slave" Description="Optional: Enter /mnt/remotes/ to compare external SMB/NFS shares mounted via the Unassigned Devices plugin (leave blank if unused)" Type="Path" Display="always" Required="false" Mask="false"/>
-  <Config Name="AppData Config" Target="/config" Default="/mnt/user/appdata/beyondcompare" Mode="rw" Description="Persistent configuration, sessions, and Beyond Compare 5 license storage" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/beyondcompare</Config>
+  <Config Name="WebUI HTTPS Port" Target="5800" Default="5800" Mode="tcp" Description="noVNC HTTPS WebUI Port (TLS enforced via SECURE_CONNECTION=1)" Type="Port" Display="always" Required="true" Mask="false">5800</Config>
+  <Config Name="Secure HTTPS Connection" Target="SECURE_CONNECTION" Default="1" Mode="" Description="Enforce HTTPS TLS on port 5800 (keep set to 1)" Type="Variable" Display="advanced" Required="true" Mask="false">1</Config>
+  <Config Name="VNC Password" Target="VNC_PASSWORD" Default="" Mode="" Description="Required: Set an 8-character password for noVNC WebUI LAN access" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Primary Compare Share (Read-Only)" Target="/storage" Default="" Mode="ro" Description="Required: Select a specific Unraid share to compare Read-Only (e.g., /mnt/user/media/ — avoid mounting /mnt/user/ root so appdata stays isolated)" Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Secondary Compare Share (Optional, Read-Only)" Target="/storage-2" Default="" Mode="ro" Description="Optional: Select a second Unraid share for side-by-side Read-Only comparison" Type="Path" Display="always" Required="false" Mask="false"/>
+  <Config Name="Writable Sync Target (Optional)" Target="/storage-rw" Default="" Mode="rw" Description="Optional: Scope a specific destination share (e.g., /mnt/user/backups/) with Read/Write access when syncing or merging files" Type="Path" Display="always" Required="false" Mask="false"/>
+  <Config Name="Remote Shares (Optional)" Target="/remotes" Default="" Mode="ro,slave" Description="Optional: Enter /mnt/remotes/ for Unassigned Devices SMB/NFS shares (Read-Only Slave by default; switch to Read/Write - Slave only if writing)" Type="Path" Display="always" Required="false" Mask="false"/>
+  <Config Name="AppData Config" Target="/config" Default="/mnt/user/appdata/beyondcompare-novnc" Mode="rw" Description="Isolated noVNC config, Let's Encrypt certs (/config/certs/web-fullchain.pem + web-privkey.pem), sessions, and license" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/beyondcompare-novnc</Config>
   <Config Name="USER_ID" Target="USER_ID" Default="99" Mode="" Description="User ID (Unraid nobody=99)" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
   <Config Name="GROUP_ID" Target="GROUP_ID" Default="100" Mode="" Description="Group ID (Unraid users=100)" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
-  <Config Name="UMASK" Target="UMASK" Default="002" Mode="" Description="File creation umask (002 ensures group write compatibility with Unraid SMB shares)" Type="Variable" Display="advanced" Required="false" Mask="false">002</Config>
-  <Config Name="Keep App Running" Target="KEEP_APP_RUNNING" Default="1" Mode="" Description="Automatically relaunch Beyond Compare if the window is accidentally closed (1=enabled, 0=disabled)" Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>
+  <Config Name="UMASK" Target="UMASK" Default="002" Mode="" Description="File creation umask (002 ensures Unraid SMB share compatibility on /storage-rw)" Type="Variable" Display="advanced" Required="false" Mask="false">002</Config>
+  <Config Name="Keep App Running" Target="KEEP_APP_RUNNING" Default="1" Mode="" Description="Automatically relaunch Beyond Compare if closed (1=enabled, 0=disabled)" Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>
 </Container>

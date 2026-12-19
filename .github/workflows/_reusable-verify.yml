@@ -1,0 +1,469 @@
+name: Reusable Build & Security Verification
+
+on:
+  workflow_call:
+    inputs:
+      force_full_build:
+        description: 'Force full Docker build & Trivy image scan even if only docs/templates changed'
+        required: false
+        default: false
+        type: boolean
+    outputs:
+      bootstrapped:
+        description: 'Whether build-lock.json contains pinned production digests'
+        value: ${{ jobs.verify.outputs.bootstrapped }}
+      bc_version:
+        description: 'Verified Beyond Compare package version'
+        value: ${{ jobs.verify.outputs.bc_version }}
+      bc_deb_sha256:
+        description: 'Verified Beyond Compare .deb SHA-256'
+        value: ${{ jobs.verify.outputs.bc_deb_sha256 }}
+      kasm_base_ref:
+        description: 'Digest-pinned KasmVNC base image reference'
+        value: ${{ jobs.verify.outputs.kasm_base_ref }}
+      kasm_base_digest:
+        description: 'KasmVNC base image sha256 digest'
+        value: ${{ jobs.verify.outputs.kasm_base_digest }}
+      novnc_base_ref:
+        description: 'Digest-pinned noVNC base image reference'
+        value: ${{ jobs.verify.outputs.novnc_base_ref }}
+      novnc_base_digest:
+        description: 'noVNC base image sha256 digest'
+        value: ${{ jobs.verify.outputs.novnc_base_digest }}
+
+permissions: {}
+
+env:
+  ACTIONLINT_VERSION: v1.7.12
+
+jobs:
+  lint:
+    name: Static lint (xmllint + actionlint)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Validate Unraid XML templates (xmllint + security XPath assertions) & JSON/YAML config
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxml2-utils python3-yaml >/dev/null
+
+          shopt -s nullglob
+          XML_FILES=(templates/*.xml)
+          if [ "${#XML_FILES[@]}" -lt 2 ]; then
+            echo "::error::Expected at least 2 Unraid XML templates in templates/."
+            exit 1
+          fi
+
+          declare -A SEEN_CONFIG_PATHS=()
+
+          for xml in "${XML_FILES[@]}"; do
+            echo "Checking XML syntax & security invariants: ${xml}"
+            xmllint --noout "$xml"
+
+            # 1. Container must run unprivileged and expose HTTPS WebUI only
+            PRIV="$(xmllint --xpath 'string(/Container/Privileged)' "$xml")"
+            WEBUI="$(xmllint --xpath 'string(/Container/WebUI)' "$xml")"
+            [ "$PRIV" = "false" ] || { echo "::error file=${xml}::<Privileged> must be false (got '${PRIV}')" ; exit 1; }
+            [[ "$WEBUI" == https://* ]] || { echo "::error file=${xml}::<WebUI> must use https:// (got '${WEBUI}')" ; exit 1; }
+
+            # 2. Plain HTTP port 3000 must never be exposed
+            if xmllint --xpath '//Config[@Target="3000"]' "$xml" >/dev/null 2>&1; then
+              echo "::error file=${xml}::Plain HTTP port 3000 must not be configured."
+              exit 1
+            fi
+
+            # 3. Primary /storage mount must be Read-Only with empty Default (preventing /mnt/user/ appdata exposure)
+            STORAGE_MODE="$(xmllint --xpath 'string(//Config[@Target="/storage"]/@Mode)' "$xml")"
+            STORAGE_DEF="$(xmllint --xpath 'string(//Config[@Target="/storage"]/@Default)' "$xml")"
+            STORAGE_VAL="$(xmllint --xpath 'string(//Config[@Target="/storage"])' "$xml")"
+            [ "$STORAGE_MODE" = "ro" ] || { echo "::error file=${xml}::/storage must use Mode=\"ro\" (got '${STORAGE_MODE}')" ; exit 1; }
+            if [ -n "$STORAGE_DEF" ] || [ -n "$STORAGE_VAL" ]; then
+              echo "::error file=${xml}::/storage Default/value must remain blank so /mnt/user/ root is not mounted automatically."
+              exit 1
+            fi
+
+            # 4. WebUI password field (PASSWORD or VNC_PASSWORD) must be Required="true" and Mask="true"
+            AUTH_REQ="$(xmllint --xpath 'string(//Config[@Target="PASSWORD" or @Target="VNC_PASSWORD"]/@Required)' "$xml")"
+            AUTH_MASK="$(xmllint --xpath 'string(//Config[@Target="PASSWORD" or @Target="VNC_PASSWORD"]/@Mask)' "$xml")"
+            if [ "$AUTH_REQ" != "true" ] || [ "$AUTH_MASK" != "true" ]; then
+              echo "::error file=${xml}::Authentication password variable must set Required=\"true\" and Mask=\"true\"."
+              exit 1
+            fi
+
+            # 5. Each variant must have an isolated default /config directory
+            CFG_DEF="$(xmllint --xpath 'string(//Config[@Target="/config"]/@Default)' "$xml")"
+            [ -n "$CFG_DEF" ] || { echo "::error file=${xml}::/config Default path cannot be empty." ; exit 1; }
+            if [ -n "${SEEN_CONFIG_PATHS[$CFG_DEF]:-}" ]; then
+              echo "::error file=${xml}::Duplicate /config Default '${CFG_DEF}' collides with ${SEEN_CONFIG_PATHS[$CFG_DEF]}."
+              exit 1
+            fi
+            SEEN_CONFIG_PATHS["$CFG_DEF"]="$xml"
+          done
+
+          # Validate build-lock.json & YAML configs
+          jq -e '
+            .scooter_gpg_fingerprint == "EC34ED227AFAE3F2B3C901B6C1A7237B88298120" and
+            ((.bootstrapped == false) or (
+              (.bcompare.version | length > 0) and
+              (.bcompare.deb_sha256 | test("^[0-9a-f]{64}$")) and
+              (.variants.kasmvnc.base_digest | test("^sha256:[0-9a-f]{64}$")) and
+              (.variants.novnc.base_digest | test("^sha256:[0-9a-f]{64}$"))
+            ))
+          ' build-lock.json >/dev/null
+
+          python3 -c '
+          import sys, yaml
+          for path in [".pinact.yaml", ".github/dependabot.yml"]:
+              with open(path, "r", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+          print("Validated YAML syntax for .pinact.yaml and .github/dependabot.yml")
+          '
+
+      - name: Download SLSA-attested actionlint & lint all GitHub Actions workflows
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VER_NUM="${ACTIONLINT_VERSION#v}"
+          TARBALL="actionlint_${VER_NUM}_linux_amd64.tar.gz"
+          TMP_DIR="$(mktemp -d)"
+
+          echo "Downloading rhysd/actionlint ${ACTIONLINT_VERSION} and verifying GitHub SLSA attestation..."
+          gh release download "$ACTIONLINT_VERSION" \
+            --repo rhysd/actionlint \
+            --pattern "$TARBALL" \
+            --dir "$TMP_DIR"
+
+          gh attestation verify "${TMP_DIR}/${TARBALL}" --repo rhysd/actionlint
+
+          tar -xzf "${TMP_DIR}/${TARBALL}" -C "$TMP_DIR" actionlint
+          chmod +x "${TMP_DIR}/actionlint"
+
+          echo "Running actionlint (${ACTIONLINT_VERSION}) + shellcheck across .github/workflows/..."
+          "${TMP_DIR}/actionlint" -color -verbose
+          rm -rf "$TMP_DIR"
+
+      - name: Enforce zero GitHub expression interpolation inside workflow run blocks
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, re, sys, yaml
+
+          expr_re = re.compile(r"\x24\{\{.*?\}\}", re.DOTALL)
+          violations = []
+
+          for wf_path in sorted(glob.glob(".github/workflows/*.y*ml")):
+              with open(wf_path, "r", encoding="utf-8") as fh:
+                  doc = yaml.safe_load(fh) or {}
+              for job_id, job in (doc.get("jobs") or {}).items():
+                  for idx, step in enumerate((job or {}).get("steps") or [], 1):
+                      run_script = step.get("run")
+                      if isinstance(run_script, str) and expr_re.search(run_script):
+                          step_name = step.get("name", f"step #{idx}")
+                          violations.append(f"{wf_path} -> jobs.{job_id} -> '{step_name}'")
+
+          if violations:
+              for v in violations:
+                  print(f"::error::Direct expression interpolation inside run: block is prohibited (bind via env: instead): {v}")
+              sys.exit(1)
+
+          print("Verified zero direct expression interpolations inside workflow run: blocks.")
+          PY
+
+  verify:
+    # Exact check name required by .github/rulesets/main-protection.json
+    name: Build verification
+    needs: [lint]
+    runs-on: ubuntu-latest
+    environment: development
+    permissions:
+      contents: read
+      security-events: write
+    outputs:
+      bootstrapped: ${{ steps.inputs.outputs.bootstrapped }}
+      bc_version: ${{ steps.inputs.outputs.bc_version }}
+      bc_deb_sha256: ${{ steps.inputs.outputs.bc_deb_sha256 }}
+      kasm_base_ref: ${{ steps.inputs.outputs.kasm_base_ref }}
+      kasm_base_digest: ${{ steps.inputs.outputs.kasm_base_digest }}
+      novnc_base_ref: ${{ steps.inputs.outputs.novnc_base_ref }}
+      novnc_base_digest: ${{ steps.inputs.outputs.novnc_base_digest }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Run Trivy IaC / Dockerfile misconfiguration scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'config'
+          scan-ref: '.'
+          format: 'table'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          trivyignores: '.trivyignore'
+          exit-code: '1'
+
+      - name: Determine whether full container build is required
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+          FORCE_FULL: ${{ inputs.force_full_build && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          RUN_DOCKER="true"
+          if [ "$FORCE_FULL" != "true" ] && [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
+            CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" 2>/dev/null || echo "build-lock.json")
+            if ! grep -Eq '^(build-lock\.json|kasmvnc/|novnc/|\.trivyignore|\.github/workflows/(_reusable-verify|_reusable-publish|ci-pr-verify|cd-release)\.yml$)' <<<"$CHANGED"; then
+              RUN_DOCKER="false"
+              echo "PR modifies docs, templates, or non-build workflows only; static lint & Trivy IaC checks passed."
+            fi
+          fi
+          echo "run_docker=${RUN_DOCKER}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        if: steps.scope.outputs.run_docker == 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Verify or bootstrap cryptographic build inputs
+        id: inputs
+        if: steps.scope.outputs.run_docker == 'true'
+        run: |
+          set -euo pipefail
+          BOOTSTRAPPED=$(jq -r '.bootstrapped' build-lock.json)
+          GPG_FPR=$(jq -r '.scooter_gpg_fingerprint' build-lock.json)
+          KASM_IMG=$(jq -r '.variants.kasmvnc.base_image' build-lock.json)
+          NOVNC_IMG=$(jq -r '.variants.novnc.base_image' build-lock.json)
+
+          if [ "$BOOTSTRAPPED" = "true" ]; then
+            BC_VER=$(jq -r '.bcompare.version' build-lock.json)
+            BC_SHA256=$(jq -r '.bcompare.deb_sha256' build-lock.json)
+            KASM_DIG=$(jq -r '.variants.kasmvnc.base_digest' build-lock.json)
+            NOVNC_DIG=$(jq -r '.variants.novnc.base_digest' build-lock.json)
+          else
+            echo "::notice::build-lock.json is in pre-bootstrap mode; resolving live signed inputs for PR verification."
+            KASM_DIG=$(docker buildx imagetools inspect "$KASM_IMG" --format '{{json .Manifest}}' | jq -r '.digest')
+            NOVNC_DIG=$(docker buildx imagetools inspect "$NOVNC_IMG" --format '{{json .Manifest}}' | jq -r '.digest')
+            APT_META=$(docker run --rm -e DEBIAN_FRONTEND=noninteractive -e EXPECTED_FPR="$GPG_FPR" ubuntu:24.04 bash -ec '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends ca-certificates gnupg wget -qq >/dev/null
+              GNUPGHOME="$(mktemp -d)" && export GNUPGHOME && chmod 0700 "$GNUPGHOME"
+              wget -U "Mozilla/5.0" -qO /tmp/scooter.asc "https://www.scootersoftware.com/DEB-GPG-KEY-scootersoftware.asc"
+              gpg --batch --quiet --import /tmp/scooter.asc
+              ACTUAL_FPR=$(gpg --batch --with-colons --fingerprint | awk -F: "/^fpr:/ {print \$10; exit}")
+              [ "$ACTUAL_FPR" = "$EXPECTED_FPR" ] || { echo "GPG mismatch: $ACTUAL_FPR" >&2; exit 1; }
+              install -m 0755 -d /etc/apt/keyrings
+              gpg --batch --yes --export "$EXPECTED_FPR" > /etc/apt/keyrings/scootersoftware.gpg
+              chmod 0644 /etc/apt/keyrings/scootersoftware.gpg
+              echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/scootersoftware.gpg] https://www.scootersoftware.com/ bcompare4 non-free" > /etc/apt/sources.list.d/scootersoftware.list
+              apt-get update -qq
+              VER=$(apt-cache policy bcompare | awk "/Candidate:/ {print \$2; exit}")
+              SHA=$(apt-cache show "bcompare=${VER}" | awk "/^SHA256:/ {print \$2; exit}")
+              printf "%s|%s\n" "$VER" "$SHA"
+            ' | tr -d '[:space:]')
+            IFS='|' read -r BC_VER BC_SHA256 <<<"$APT_META"
+          fi
+
+          if [ -z "$BC_VER" ] || [ "$BC_VER" = "(none)" ] || [[ ! "$BC_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid bcompare version ('${BC_VER}') or SHA-256 ('${BC_SHA256}')."
+            exit 1
+          fi
+          if [[ ! "$KASM_DIG" =~ ^sha256:[0-9a-f]{64}$ ]] || [[ ! "$NOVNC_DIG" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid base image digests (kasm='${KASM_DIG}', novnc='${NOVNC_DIG}')."
+            exit 1
+          fi
+
+          KASM_REPO="${KASM_IMG%%:*}"
+          NOVNC_REPO="${NOVNC_IMG%%:*}"
+
+          echo "bootstrapped=${BOOTSTRAPPED}" >> "$GITHUB_OUTPUT"
+          echo "gpg_fpr=${GPG_FPR}" >> "$GITHUB_OUTPUT"
+          echo "bc_version=${BC_VER}" >> "$GITHUB_OUTPUT"
+          echo "bc_deb_sha256=${BC_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "kasm_base_digest=${KASM_DIG}" >> "$GITHUB_OUTPUT"
+          echo "novnc_base_digest=${NOVNC_DIG}" >> "$GITHUB_OUTPUT"
+          echo "kasm_base_ref=${KASM_REPO}@${KASM_DIG}" >> "$GITHUB_OUTPUT"
+          echo "novnc_base_ref=${NOVNC_REPO}@${NOVNC_DIG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build KasmVNC candidate locally
+        if: steps.scope.outputs.run_docker == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: ./kasmvnc
+          push: false
+          load: true
+          build-args: |
+            BASE_IMAGE=${{ steps.inputs.outputs.kasm_base_ref }}
+            SCOOTER_GPG_FPR=${{ steps.inputs.outputs.gpg_fpr }}
+            BC_VERSION=${{ steps.inputs.outputs.bc_version }}
+            BC_DEB_SHA256=${{ steps.inputs.outputs.bc_deb_sha256 }}
+          cache-from: type=gha,scope=kasmvnc
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=kasmvnc' || '' }}
+          tags: local/beyondcompare:kasmvnc
+
+      - name: Smoke-test KasmVNC (package version, binaries & HTTP-3000 disabled)
+        if: steps.scope.outputs.run_docker == 'true'
+        env:
+          EXPECTED_VER: ${{ steps.inputs.outputs.bc_version }}
+        run: |
+          set -euo pipefail
+          INSTALLED_VER=$(docker run --rm --entrypoint dpkg-query local/beyondcompare:kasmvnc -W -f='${Version}' bcompare | tr -d '[:space:]')
+          [ "$INSTALLED_VER" = "$EXPECTED_VER" ] || { echo "::error::KasmVNC version mismatch (${INSTALLED_VER} != ${EXPECTED_VER})"; exit 1; }
+          docker run --rm --entrypoint /bin/bash local/beyondcompare:kasmvnc -ec '
+            test -x /usr/bin/bcompare
+            test -x /defaults/autostart
+            test -x /custom-cont-init.d/10-disable-http.sh
+            test -s /defaults/menu.xml
+            test -s /kclient/public/icon.png
+            if [ -f /defaults/default.conf ] && grep -Eq "listen (\[::\]:)?3000" /defaults/default.conf; then
+              echo "Plain HTTP 3000 still present in /defaults/default.conf!" >&2
+              exit 1
+            fi
+          '
+
+      - name: Scan KasmVNC image with Trivy (Table + SARIF)
+        if: steps.scope.outputs.run_docker == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'local/beyondcompare:kasmvnc'
+          scanners: 'vuln,secret'
+          format: 'table'
+          output: 'trivy-kasmvnc-table.txt'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          trivyignores: '.trivyignore'
+          skip-setup-trivy: true
+          exit-code: '0'
+
+      - name: Generate KasmVNC SARIF
+        if: steps.scope.outputs.run_docker == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'local/beyondcompare:kasmvnc'
+          scanners: 'vuln,secret'
+          format: 'sarif'
+          output: 'trivy-kasmvnc.sarif'
+          severity: 'CRITICAL,HIGH'
+          limit-severities-for-sarif: true
+          ignore-unfixed: true
+          trivyignores: '.trivyignore'
+          skip-setup-trivy: true
+          exit-code: '0'
+
+      - name: Upload KasmVNC SARIF
+        if: steps.scope.outputs.run_docker == 'true'
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: 'trivy-kasmvnc.sarif'
+          category: 'trivy-kasmvnc'
+
+      - name: Build noVNC candidate locally
+        if: steps.scope.outputs.run_docker == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: ./novnc
+          push: false
+          load: true
+          build-args: |
+            BASE_IMAGE=${{ steps.inputs.outputs.novnc_base_ref }}
+            SCOOTER_GPG_FPR=${{ steps.inputs.outputs.gpg_fpr }}
+            BC_VERSION=${{ steps.inputs.outputs.bc_version }}
+            BC_DEB_SHA256=${{ steps.inputs.outputs.bc_deb_sha256 }}
+          cache-from: type=gha,scope=novnc
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=novnc' || '' }}
+          tags: local/beyondcompare:novnc
+
+      - name: Smoke-test noVNC (package version, SECURE_CONNECTION=1 & binaries)
+        if: steps.scope.outputs.run_docker == 'true'
+        env:
+          EXPECTED_VER: ${{ steps.inputs.outputs.bc_version }}
+        run: |
+          set -euo pipefail
+          INSTALLED_VER=$(docker run --rm --entrypoint dpkg-query local/beyondcompare:novnc -W -f='${Version}' bcompare | tr -d '[:space:]')
+          [ "$INSTALLED_VER" = "$EXPECTED_VER" ] || { echo "::error::noVNC version mismatch (${INSTALLED_VER} != ${EXPECTED_VER})"; exit 1; }
+          docker run --rm --entrypoint /bin/sh local/beyondcompare:novnc -ec '
+            test -x /usr/bin/bcompare
+            test -x /startapp.sh
+            [ "${SECURE_CONNECTION:-}" = "1" ] || { echo "SECURE_CONNECTION must default to 1" >&2; exit 1; }
+            [ "${VNC_LOCALHOST_ONLY:-}" = "1" ] || { echo "VNC_LOCALHOST_ONLY must default to 1" >&2; exit 1; }
+          '
+
+      - name: Scan noVNC image with Trivy (Table + SARIF)
+        if: steps.scope.outputs.run_docker == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'local/beyondcompare:novnc'
+          scanners: 'vuln,secret'
+          format: 'table'
+          output: 'trivy-novnc-table.txt'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          trivyignores: '.trivyignore'
+          skip-setup-trivy: true
+          exit-code: '0'
+
+      - name: Generate noVNC SARIF
+        if: steps.scope.outputs.run_docker == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'local/beyondcompare:novnc'
+          scanners: 'vuln,secret'
+          format: 'sarif'
+          output: 'trivy-novnc.sarif'
+          severity: 'CRITICAL,HIGH'
+          limit-severities-for-sarif: true
+          ignore-unfixed: true
+          trivyignores: '.trivyignore'
+          skip-setup-trivy: true
+          exit-code: '0'
+
+      - name: Upload noVNC SARIF
+        if: steps.scope.outputs.run_docker == 'true'
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: 'trivy-novnc.sarif'
+          category: 'trivy-novnc'
+
+      - name: Write verification summary
+        if: steps.scope.outputs.run_docker == 'true'
+        env:
+          BOOTSTRAPPED: ${{ steps.inputs.outputs.bootstrapped }}
+          BC_VER: ${{ steps.inputs.outputs.bc_version }}
+          BC_SHA: ${{ steps.inputs.outputs.bc_deb_sha256 }}
+          KASM_DIG: ${{ steps.inputs.outputs.kasm_base_digest }}
+          NOVNC_DIG: ${{ steps.inputs.outputs.novnc_base_digest }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### ✅ Development Environment Verification Passed"
+            echo "- **Lockfile Bootstrapped:** \`${BOOTSTRAPPED}\`"
+            echo "- **Beyond Compare Verified Package:** \`${BC_VER}\` (\`sha256:${BC_SHA}\`)"
+            echo "- **KasmVNC Base Digest:** \`${KASM_DIG}\`"
+            echo "- **noVNC Base Digest:** \`${NOVNC_DIG}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for f in trivy-kasmvnc-table.txt trivy-novnc-table.txt; do
+            if [ -f "$f" ]; then
+              cat "$f"
+              {
+                echo "<details><summary>${f}</summary>"
+                echo ""
+                echo '```text'
+                cat "$f"
+                echo '```'
+                echo "</details>"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
