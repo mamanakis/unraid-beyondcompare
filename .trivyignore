@@ -4,3 +4,12 @@
 # (Unraid nobody:users = 99:100) at container startup. Setting a static USER in
 # the Dockerfile breaks s6-overlay initialization.
 AVD-DS-0002
+
+# Upstream jlesage/baseimage-gui precompiled /usr/bin/pebble (Go stdlib v1.27.3).
+# Cannot be patched via apt-get; re-evaluate after upstream base image rebuilds.
+CVE-2026-97044 exp:2027-11-11
+CVE-2026-97047 exp:2027-11-11
+CVE-2026-97048 exp:2027-11-11
+CVE-2026-97049 exp:2027-11-11
+CVE-2026-97050 exp:2027-11-11
+CVE-2026-97053 exp:2027-11-11
