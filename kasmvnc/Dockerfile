@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble
+ARG BASE_IMAGE=ghcr.io/linuxserver/baseimage-kasmvnc:latest
 FROM ${BASE_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive
@@ -11,6 +11,7 @@ RUN set -eux && \
         exit 1; \
     fi && \
     apt-get -o APT::Update::Error-Mode=any update && \
+    apt-get purge -y docker-compose-plugin && \
     apt-get -y --with-new-pkgs upgrade && \
     apt-get install -y --no-install-recommends \
         ca-certificates \
