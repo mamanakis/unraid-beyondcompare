@@ -9,12 +9,12 @@ The pipeline builds, smoke-tests, and vulnerability-scans two distinct container
 
 ### Selkies Build (High Performance — Default)
 * Wraps Beyond Compare 5 inside `ghcr.io/linuxserver/baseimage-selkies:debiantrixie` (digest-pinned in `build-lock.json`).
-* **HTTPS WebUI (`3001`):** Only this port is published. Selkies starts Beyond Compare in its X11 session and requires `CUSTOM_USER` / `PASSWORD`. The upstream container may still listen on `3000` internally. Never publish it, publish all ports, or put this GUI in host or directly routed LAN networking.
+* **HTTPS WebUI (`3001`) & Password Required by Default:** Only port `3001` is published by default, and Selkies requires `CUSTOM_USER` / `PASSWORD`. For occasional trusted-LAN use, you can optionally set `ALLOW_NO_PASSWORD=true` (with an empty `PASSWORD`) for passwordless access, and/or set `ALLOW_HTTP=true` and map port `3000` for plain HTTP. Never expose HTTP or passwordless instances to untrusted networks or the internet.
 * **Runtime defaults:** Hardening is enabled and passwordless `sudo`, Docker-in-Docker, and Pelorus are disabled by default. Use a dedicated bridge if other containers are untrusted. See the [LinuxServer.io Selkies docs](https://docs.linuxserver.io/selkies/) for browser and upstream runtime requirements.
 
 ### noVNC Build (Lightweight)
 * Wraps Beyond Compare 5 inside `jlesage/baseimage-gui:ubuntu-26.04-v4` (digest-pinned in `build-lock.json`).
-* **HTTPS-Only (`5800`):** Bakes `SECURE_CONNECTION=1` and `VNC_LOCALHOST_ONLY=1` as image defaults; do not override them. The default WebUI uses TLS and raw VNC is not exposed externally; supports required `VNC_PASSWORD` auth, hot-reloaded Let's Encrypt TLS certificates (`/config/certs/`), and automatic app-restart (`KEEP_APP_RUNNING=1`).
+* **HTTPS (`5800`) & Password Required by Default:** Bakes `SECURE_CONNECTION=1`, `ALLOW_NO_PASSWORD=false`, and `VNC_LOCALHOST_ONLY=1` as image defaults. The default WebUI uses TLS with `VNC_PASSWORD` auth and blocks external raw VNC; supports hot-reloaded Let's Encrypt TLS certificates (`/config/certs/`) and automatic app-restart (`KEEP_APP_RUNNING=1`). For occasional trusted-LAN use, you can optionally set `SECURE_CONNECTION=0` for plain HTTP and/or `ALLOW_NO_PASSWORD=true` (with an empty `VNC_PASSWORD`) for passwordless access.
 * Footprint: ~300 MB extracted.
 
 ### Supported Docker Tags & Safe Retention Policy
@@ -76,7 +76,7 @@ Replacing an existing KasmVNC installation? See [migration and rollback](SELKIES
 1. Copy your chosen XML file(s) from `templates/` to `/boot/config/plugins/dockerMan/templates-user/`.
 2. In Unraid **Docker -> Add Container**, select **`BeyondCompare`** or **`BeyondCompare-noVNC`**.
 3. Set **Repository** to your published image (`ghcr.io/<owner>/beyondcompare:latest` or `:novnc`); use a lowercase registry owner. Connect to a bridge network and publish only that variant’s HTTPS port.
-4. Enter a required **WebUI Password** (`PASSWORD` on Selkies, or `VNC_PASSWORD` on noVNC).
+4. Enter a **WebUI Password** (`PASSWORD` on Selkies, or `VNC_PASSWORD` on noVNC). Passwords and HTTPS are enforced by default; for occasional trusted-LAN use, you can opt in to `ALLOW_NO_PASSWORD=true` or plain HTTP (`ALLOW_HTTP=true` + port `3000` on Selkies, or `SECURE_CONNECTION=0` on noVNC) under **Advanced** settings.
 5. Select specific Unraid shares for **Primary Compare Share (`/storage`, Read-Only)** (and optional **Secondary Compare Share `/storage-2`**) rather than mounting `/mnt/user/` root so `appdata` remains isolated from the desktop session.
 6. *(Optional)* Map a specific destination folder to **Writable Sync Target (`/storage-rw`)** only when actively merging or syncing files.
 

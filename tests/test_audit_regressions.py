@@ -117,7 +117,7 @@ class SelkiesMigrationTests(unittest.TestCase):
         self.assertEqual(template.findtext('WebUI'), 'https://[IP]:[PORT:3001]')
         self.assertEqual({k for k, v in fields.items() if v.get('Type') == 'Port'}, {'3001'})
         self.assertNotIn('-P', template.findtext('ExtraParams'))
-        self.assertEqual(fields['PASSWORD'].get('Required'), 'true')
+        self.assertEqual(fields['PASSWORD'].get('Required'), 'false')
         self.assertEqual(fields['PASSWORD'].get('Mask'), 'true')
         self.assertEqual(fields['/config'].text, '/mnt/user/appdata/beyondcompare-selkies')
         for target in ('/storage', '/storage-2'):
@@ -129,16 +129,30 @@ class SelkiesMigrationTests(unittest.TestCase):
         script = ROOT / 'selkies/root/usr/local/bin/bc-selkies-init'
         # Stand in for /init; exercise the guard without booting any service.
         body = script.read_text().replace('exec /init "$@"', 'printf "%s\\n" "$@"')
-        for user, password, valid in [('bcadmin', '', False), ('bcadmin', 'abc', False),
-                                      ('bad:user', 'fixture-secret', False),
-                                      ('bcadmin', 'fixture-secret', True)]:
+        for user, password, valid in [
+            ('bcadmin', '', True),
+            ('bcadmin', 'abc', False),
+            ('bad:user', 'fixture-secret', False),
+            ('bcadmin', 'fixture-secret', True),
+        ]:
             with self.subTest(user=user, valid=valid):
-                result = subprocess.run(['/bin/sh', '-c', body, 'fixture', 'one argument'],
-                                        env=dict(os.environ, CUSTOM_USER=user, PASSWORD=password),
-                                        capture_output=True, text=True)
+                result = subprocess.run(
+                    ['/bin/sh', '-c', body, 'fixture', 'one argument'],
+                    env=dict(os.environ, CUSTOM_USER=user, PASSWORD=password),
+                    capture_output=True, text=True,
+                )
                 self.assertEqual(result.returncode, 0 if valid else 1)
                 self.assertEqual(result.stdout, 'one argument\n' if valid else '')
                 self.assertNotIn('fixture-secret', result.stderr)
+
+    def test_novnc_template_defaults_secure_with_opt_in_toggles(self):
+        template = ET.parse(ROOT / 'templates/unraid-dockerMan-template-novnc.xml').getroot()
+        fields = {item.get('Target'): item for item in template.findall('Config')}
+        self.assertEqual(template.findtext('WebUI'), 'https://[IP]:[PORT:5800]')
+        self.assertEqual(fields['SECURE_CONNECTION'].get('Default'), '1')
+        self.assertEqual(fields['SECURE_CONNECTION'].text, '1')
+        self.assertEqual(fields['VNC_PASSWORD'].get('Required'), 'false')
+        self.assertEqual(fields['VNC_PASSWORD'].get('Mask'), 'true')
 
     def test_retired_tags_do_not_enter_automatic_pruning(self):
         records = []

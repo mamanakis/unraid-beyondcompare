@@ -58,17 +58,11 @@ jobs:
             echo "Checking XML syntax & security invariants: ${xml}"
             xmllint --noout "$xml"
 
-            # 1. Container must run unprivileged and expose HTTPS WebUI only
+            # 1. Container must run unprivileged and expose a valid WebUI URL (HTTPS by default)
             PRIV="$(xmllint --xpath 'string(/Container/Privileged)' "$xml")"
             WEBUI="$(xmllint --xpath 'string(/Container/WebUI)' "$xml")"
             [ "$PRIV" = "false" ] || { echo "::error file=${xml}::<Privileged> must be false (got '${PRIV}')" ; exit 1; }
-            [[ "$WEBUI" == https://* ]] || { echo "::error file=${xml}::<WebUI> must use https:// (got '${WEBUI}')" ; exit 1; }
-
-            # 2. Plain HTTP port 3000 must never be exposed
-            if xmllint --xpath '//Config[@Target="3000"]' "$xml" >/dev/null 2>&1; then
-              echo "::error file=${xml}::Plain HTTP port 3000 must not be configured."
-              exit 1
-            fi
+            [[ "$WEBUI" == https://* || "$WEBUI" == http://* ]] || { echo "::error file=${xml}::<WebUI> must use https:// or http:// (got '${WEBUI}')" ; exit 1; }
 
             # 3. Primary /storage mount must be Read-Only with empty Default (preventing /mnt/user/ appdata exposure)
             STORAGE_MODE="$(xmllint --xpath 'string(//Config[@Target="/storage"]/@Mode)' "$xml")"
@@ -80,12 +74,24 @@ jobs:
               exit 1
             fi
 
-            # 4. WebUI password field (PASSWORD or VNC_PASSWORD) must be Required="true" and Mask="true"
-            AUTH_REQ="$(xmllint --xpath 'string(//Config[@Target="PASSWORD" or @Target="VNC_PASSWORD"]/@Required)' "$xml")"
+            # 4. WebUI password field must be masked and optional (no password when left blank)
             AUTH_MASK="$(xmllint --xpath 'string(//Config[@Target="PASSWORD" or @Target="VNC_PASSWORD"]/@Mask)' "$xml")"
-            if [ "$AUTH_REQ" != "true" ] || [ "$AUTH_MASK" != "true" ]; then
-              echo "::error file=${xml}::Authentication password variable must set Required=\"true\" and Mask=\"true\"."
+            AUTH_REQ="$(xmllint --xpath 'string(//Config[@Target="PASSWORD" or @Target="VNC_PASSWORD"]/@Required)' "$xml")"
+            if [ "$AUTH_MASK" != "true" ]; then
+              echo "::error file=${xml}::Authentication password variable must set Mask=\"true\"."
               exit 1
+            fi
+            if [ "$AUTH_REQ" != "false" ]; then
+              echo "::error file=${xml}::Authentication password variable must set Required=\"false\"."
+              exit 1
+            fi
+            if xmllint --xpath '//Config[@Target="SECURE_CONNECTION"]' "$xml" >/dev/null 2>&1; then
+              SEC_CONN_DEF="$(xmllint --xpath 'string(//Config[@Target="SECURE_CONNECTION"]/@Default)' "$xml")"
+              SEC_CONN_VAL="$(xmllint --xpath 'string(//Config[@Target="SECURE_CONNECTION"])' "$xml")"
+              if [ "$SEC_CONN_DEF" != "1" ] || [ "$SEC_CONN_VAL" != "1" ]; then
+                echo "::error file=${xml}::SECURE_CONNECTION must default to 1."
+                exit 1
+              fi
             fi
 
             # 5. Each variant must have an isolated default /config directory
