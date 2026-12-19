@@ -42,8 +42,6 @@ The pipeline builds, smoke-tests, and vulnerability-scans two distinct container
 
 ## ⚙️ Setting Up Your Build Chain
 
-> **Important EULA & Package Visibility Notice:** While this Git repository contains only MIT-licensed build recipes (`Dockerfile`s, workflows, lockfiles, and XML templates), **the built container images contain the installed proprietary Beyond Compare 5 binary and Scooter Software icon inside their OCI layers**.
-
 ### Step 1: Configure Environments, Ruleset & Secrets
 1. **Fork** this repository and replace `@mamanakis` in `.github/CODEOWNERS` (and `mamanakis` in `templates/*.xml`) with your own GitHub username (`<your-github-username>`).
 2. In **Settings → Environments** and **Settings → Rules → Rulesets**, set up:
@@ -108,4 +106,4 @@ Open `https://<UNRAID-IP>:3001` (Selkies) or `https://<UNRAID-IP>:5800` (noVNC) 
 
 **Build Recipes & Templates (MIT License):** All `Dockerfile`s, GitHub Actions workflows, lockfiles, and Unraid `XML` templates in this repository are released under the [MIT License](LICENSE).
 
-**Beyond Compare 5 (Proprietary):** Container builds install the unmodified evaluation package of Beyond Compare 5 from official Scooter Software servers and use its official icon where supported by the WebUI. Independent project; not affiliated with or endorsed by Scooter Software.
+**Beyond Compare 5 (Proprietary):** Container builds install the unmodified evaluation package of Beyond Compare 5 from official Scooter Software servers. Independent project; not affiliated with or endorsed by Scooter Software.
