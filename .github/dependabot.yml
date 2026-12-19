@@ -7,6 +7,19 @@ updates:
       day: "sunday"
       time: "03:00"
       timezone: "UTC"
+    # Hold routine version updates for 7 days so malicious or broken pushes get caught/yanked.
+    # Dependabot security updates automatically bypass cooldown and schedule!
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions-weekly:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      github-actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
     open-pull-requests-limit: 5
     commit-message:
       prefix: "ci"

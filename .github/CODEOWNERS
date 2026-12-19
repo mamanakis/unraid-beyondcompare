@@ -1,0 +1,5 @@
+# Require human maintainer review when workflows, rulesets, or GPG trust anchors change.
+# Routine build-lock.json PRs pass via the required "Build verification" status check + native auto-merge.
+/.github/ @mamanakis
+/kasmvnc/Dockerfile @mamanakis
+/novnc/Dockerfile @mamanakis

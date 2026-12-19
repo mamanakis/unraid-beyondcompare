@@ -1,0 +1,226 @@
+name: Reusable Release Publisher & Signer
+
+on:
+  workflow_call:
+    inputs:
+      publish_kasmvnc:
+        required: true
+        type: boolean
+      publish_novnc:
+        required: true
+        type: boolean
+      bc_version:
+        required: true
+        type: string
+      bc_deb_sha256:
+        required: true
+        type: string
+      kasm_base_ref:
+        required: true
+        type: string
+      kasm_base_digest:
+        required: true
+        type: string
+      novnc_base_ref:
+        required: true
+        type: string
+      novnc_base_digest:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  release:
+    name: Publish & Sign Verified Images
+    if: github.ref == 'refs/heads/main' && (inputs.publish_kasmvnc || inputs.publish_novnc)
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - name: Check out merged main commit
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Assert build-lock.json is bootstrapped before publishing
+        run: |
+          set -euo pipefail
+          jq -e '.bootstrapped == true' build-lock.json >/dev/null || {
+            echo "::error::Refusing to publish in release environment until build-lock.json is bootstrapped via 'Update Build Lockfile'."
+            exit 1
+          }
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Install Sigstore Cosign for keyless OIDC signing
+        if: vars.ENABLE_KEYLESS_COSIGN != 'false'
+        uses: sigstore/cosign-installer@v4
+
+      - name: Compute rolling, version & immutable build tags
+        id: tags
+        env:
+          GH_OWNER: ${{ github.repository_owner }}
+          BC_VER: ${{ inputs.bc_version }}
+          GIT_SHA: ${{ github.sha }}
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          OWNER_LC=$(printf '%s' "$GH_OWNER" | tr '[:upper:]' '[:lower:]')
+          GHCR_REPO="ghcr.io/${OWNER_LC}/beyondcompare"
+          SHORT_SHA="${GIT_SHA:0:7}"
+          echo "ghcr_repo=${GHCR_REPO}" >> "$GITHUB_OUTPUT"
+          echo "immutable_kasm=${BC_VER}-${SHORT_SHA}-kasmvnc" >> "$GITHUB_OUTPUT"
+          echo "immutable_novnc=${BC_VER}-${SHORT_SHA}-novnc" >> "$GITHUB_OUTPUT"
+
+          USE_DH="false"
+          DH_REPO=""
+          if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then
+            DH_USER_LC=$(printf '%s' "$DH_USER" | tr '[:upper:]' '[:lower:]')
+            USE_DH="true"
+            DH_REPO="${DH_USER_LC}/beyondcompare"
+          fi
+          echo "use_dockerhub=${USE_DH}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "tags_kasmvnc<<EOF"
+            echo "${GHCR_REPO}:latest"
+            echo "${GHCR_REPO}:kasmvnc"
+            echo "${GHCR_REPO}:${BC_VER}-kasmvnc"
+            echo "${GHCR_REPO}:${BC_VER}-${SHORT_SHA}-kasmvnc"
+            if [ "$USE_DH" = "true" ]; then
+              echo "${DH_REPO}:latest"
+              echo "${DH_REPO}:kasmvnc"
+              echo "${DH_REPO}:${BC_VER}-kasmvnc"
+              echo "${DH_REPO}:${BC_VER}-${SHORT_SHA}-kasmvnc"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "tags_novnc<<EOF"
+            echo "${GHCR_REPO}:novnc"
+            echo "${GHCR_REPO}:${BC_VER}-novnc"
+            echo "${GHCR_REPO}:${BC_VER}-${SHORT_SHA}-novnc"
+            if [ "$USE_DH" = "true" ]; then
+              echo "${DH_REPO}:novnc"
+              echo "${DH_REPO}:${BC_VER}-novnc"
+              echo "${DH_REPO}:${BC_VER}-${SHORT_SHA}-novnc"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub (Optional, from release environment secrets)
+        if: steps.tags.outputs.use_dockerhub == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push KasmVNC image
+        id: push_kasm
+        if: inputs.publish_kasmvnc
+        uses: docker/build-push-action@v7
+        with:
+          context: ./kasmvnc
+          push: true
+          build-args: |
+            BASE_IMAGE=${{ inputs.kasm_base_ref }}
+            SCOOTER_GPG_FPR=EC34ED227AFAE3F2B3C901B6C1A7237B88298120
+            BC_VERSION=${{ inputs.bc_version }}
+            BC_DEB_SHA256=${{ inputs.bc_deb_sha256 }}
+          cache-from: type=gha,scope=kasmvnc
+          labels: |
+            org.opencontainers.image.title=Beyond Compare 5 (KasmVNC)
+            org.opencontainers.image.version=${{ inputs.bc_version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.base.digest=${{ inputs.kasm_base_digest }}
+          tags: ${{ steps.tags.outputs.tags_kasmvnc }}
+
+      - name: Attest SLSA build provenance for KasmVNC
+        if: inputs.publish_kasmvnc
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-name: ${{ steps.tags.outputs.ghcr_repo }}
+          subject-digest: ${{ steps.push_kasm.outputs.digest }}
+          push-to-registry: true
+
+      - name: Sign KasmVNC digest keylessly with Sigstore Cosign
+        if: inputs.publish_kasmvnc && vars.ENABLE_KEYLESS_COSIGN != 'false'
+        env:
+          IMAGE_DIGEST_REF: "${{ steps.tags.outputs.ghcr_repo }}@${{ steps.push_kasm.outputs.digest }}"
+        run: |
+          set -euo pipefail
+          cosign sign --yes "$IMAGE_DIGEST_REF"
+
+      - name: Build and push noVNC image
+        id: push_novnc
+        if: inputs.publish_novnc
+        uses: docker/build-push-action@v7
+        with:
+          context: ./novnc
+          push: true
+          build-args: |
+            BASE_IMAGE=${{ inputs.novnc_base_ref }}
+            SCOOTER_GPG_FPR=EC34ED227AFAE3F2B3C901B6C1A7237B88298120
+            BC_VERSION=${{ inputs.bc_version }}
+            BC_DEB_SHA256=${{ inputs.bc_deb_sha256 }}
+          cache-from: type=gha,scope=novnc
+          labels: |
+            org.opencontainers.image.title=Beyond Compare 5 (noVNC)
+            org.opencontainers.image.version=${{ inputs.bc_version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.base.digest=${{ inputs.novnc_base_digest }}
+          tags: ${{ steps.tags.outputs.tags_novnc }}
+
+      - name: Attest SLSA build provenance for noVNC
+        if: inputs.publish_novnc
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-name: ${{ steps.tags.outputs.ghcr_repo }}
+          subject-digest: ${{ steps.push_novnc.outputs.digest }}
+          push-to-registry: true
+
+      - name: Sign noVNC digest keylessly with Sigstore Cosign
+        if: inputs.publish_novnc && vars.ENABLE_KEYLESS_COSIGN != 'false'
+        env:
+          IMAGE_DIGEST_REF: "${{ steps.tags.outputs.ghcr_repo }}@${{ steps.push_novnc.outputs.digest }}"
+        run: |
+          set -euo pipefail
+          cosign sign --yes "$IMAGE_DIGEST_REF"
+
+      - name: Record immutable release provenance in Job Summary
+        env:
+          GHCR_REPO: ${{ steps.tags.outputs.ghcr_repo }}
+          BC_VER: ${{ inputs.bc_version }}
+          IMM_KASM: ${{ steps.tags.outputs.immutable_kasm }}
+          IMM_NOVNC: ${{ steps.tags.outputs.immutable_novnc }}
+          KASM_DIG: ${{ steps.push_kasm.outputs.digest }}
+          NOVNC_DIG: ${{ steps.push_novnc.outputs.digest }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### 🚀 Release Environment Published & Signed"
+            echo ""
+            echo "| Variant | Immutable Rollback Tag | Published OCI Digest |"
+            echo "|:---|:---|:---|"
+            echo "| \`kasmvnc\` (\`:latest\`) | \`${GHCR_REPO}:${IMM_KASM}\` | \`${KASM_DIG:-not-rebuilt}\` |"
+            echo "| \`novnc\` (\`:novnc\`) | \`${GHCR_REPO}:${IMM_NOVNC}\` | \`${NOVNC_DIG:-not-rebuilt}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
