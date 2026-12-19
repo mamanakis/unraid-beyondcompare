@@ -19,6 +19,7 @@ RUN set -eux && \
         ca-certificates \
         curl \
         gnupg \
+        netcat-openbsd \
         wget && \
     GNUPGHOME="$(mktemp -d)" && \
     export GNUPGHOME && \
