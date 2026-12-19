@@ -81,7 +81,27 @@ else
 fi
 phase='verify the HTTPS port does not serve the app over plain HTTP'
 # NGINX may respond 400 to plain HTTP on its TLS port. It must not serve the application.
-plain=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://$address/" 2>/dev/null || true)
+plain_rc=0
+plain=$(curl -q --noproxy '*' -sS --max-time 5 -o /dev/null \
+    -w '%{http_code}\t%{redirect_url}' "http://$address/") || plain_rc=$?
+IFS=$'\t' read -r status redirect <<< "$plain"
+
+printf 'Plain HTTP probe: curl_exit=%s status=%s redirect=%q\n' \
+    "$plain_rc" "$status" "$redirect"
+
+case "$plain_rc:$status" in
+    0:400|0:426|7:000|52:000|56:000) ;;
+    0:301|0:302|0:303|0:307|0:308)
+        [[ $redirect == "$url"* ]] || {
+            echo 'Expected a redirect to HTTPS on the same host and port.' >&2
+            exit 1
+        }
+        ;;
+    *)
+        echo 'Unexpected response to plain HTTP on the HTTPS port.' >&2
+        exit 1
+        ;;
+esac
 [[ -z $plain || $plain == 000 || $plain == 400 || $plain == 426 ]]
 
 if [[ $rotate == true ]]; then
