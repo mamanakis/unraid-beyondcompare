@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CI = ROOT / '.github/ci'
@@ -78,7 +79,6 @@ class LockTests(unittest.TestCase):
 
     def test_release_input_key_changes_when_checksum_does(self):
         # Subprocess is inert: isolate the manifest contribution from repository setup.
-        from unittest.mock import patch
         with patch.object(lock.subprocess, 'check_output', return_value=b'tree'):
             self.assertNotEqual(lock.content_key({'bc_deb_sha256': '1' * 64}, 'kasmvnc'),
                                 lock.content_key({'bc_deb_sha256': '2' * 64}, 'kasmvnc'))
@@ -151,6 +151,41 @@ class RetentionTests(unittest.TestCase):
                 record(11, ['5.0-abc1241-novnc'], year=2026)]
         now = dt.datetime(2026, 6, 15, tzinfo=dt.timezone.utc)
         self.assertEqual({r['id'] for _, _, r in prune.candidates(rows, '5.5', now)}, {1, 9})
+
+
+class VNCProbeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location('vnc_auth_check', CI / 'vnc-auth-check.py')
+        cls.probe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.probe)
+
+    def test_unix_socket_preferred_and_legacy_tls_supported(self):
+        for transport, expected in (
+            ('unix', ['nc.openbsd', '-U', '/tmp/vnc.sock']),
+            ('tcp', ['openssl', 's_client', '-quiet', '-connect', '127.0.0.1:5900']),
+        ):
+            with self.subTest(transport=transport):
+                with patch.object(self.probe.subprocess, 'check_output', return_value=transport) as check:
+                    _, command = self.probe.probe_command('fixture')
+                self.assertIn('[ -S /tmp/vnc.sock ]', check.call_args.args[0][-1])
+                self.assertEqual(command, ['docker', 'exec', '-i', 'fixture', *expected])
+
+    def test_requires_password_auth_without_attempting_login(self):
+        # Local stand-in for a server: one banner and one capability list, no sockets or auth.
+        fixture = r"""
+import sys
+banner = b'RFB 003.008\n'
+sys.stdout.buffer.write(banner)
+sys.stdout.buffer.flush()
+assert sys.stdin.buffer.read(len(banner)) == banner
+sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]))
+sys.stdout.buffer.flush()
+"""
+        self.probe.check_security_types([sys.executable, '-c', fixture, '0102'])
+        for offered in ('0101', '020201', '00'):
+            with self.subTest(offered=offered), self.assertRaises(RuntimeError):
+                self.probe.check_security_types([sys.executable, '-c', fixture, offered])
 
 
 class TLSRegressionTests(unittest.TestCase):

@@ -12,14 +12,19 @@ case "$variant" in
 esac
 scratch=$(mktemp -d)
 cid=''
+phase='start container'
 cleanup() {
     local status=$?
     trap - EXIT
-    if [[ -n $cid ]]; then
-        if (( status != 0 )); then docker logs --tail 120 "$cid" >&2 || true; fi
-        docker rm -f "$cid" >/dev/null || true
+    if (( status != 0 )); then
+        printf '%s smoke test failed during %s (exit %s).\n' "$variant" "$phase" "$status" >&2
+        if [[ -n $cid ]]; then docker logs --tail 120 "$cid" >&2 || true; fi
     fi
-    if ! rm -rf -- "$scratch"; then sudo rm -rf -- "$scratch" || true; fi
+    if [[ -n $cid ]]; then docker rm -f "$cid" >/dev/null || true; fi
+    # AppData may contain service-owned files. Only report cleanup if both attempts fail.
+    if ! rm -rf -- "$scratch" 2>/dev/null && ! sudo -n rm -rf -- "$scratch"; then
+        printf 'Warning: could not remove disposable smoke-test directory %s.\n' "$scratch" >&2
+    fi
     exit "$status"
 }
 trap cleanup EXIT
@@ -37,6 +42,7 @@ cid=$(docker run -d --name "$name" --shm-size 1g --platform linux/amd64 \
 address=$(docker port "$cid" "$web/tcp")
 [[ $address =~ ^127\.0\.0\.1:[0-9]+$ ]]
 url="https://$address/"
+phase='wait for HTTPS health'
 ready=false
 for _ in {1..40}; do
     if [[ $(docker inspect --format '{{.State.Health.Status}}' "$cid") == healthy ]]; then
@@ -45,9 +51,12 @@ for _ in {1..40}; do
     sleep 3
 done
 [[ $ready == true ]] || { echo "$variant failed to become healthy" >&2; exit 1; }
+phase='verify the installed Beyond Compare package'
 installed=$(docker exec "$cid" dpkg-query -W -f='${Version}' bcompare)
+printf '%s: installed bcompare %s (expected %s)\n' "$variant" "$installed" "$version"
 [[ $installed == "$version" ]]
 docker exec "$cid" test -x /usr/bin/bcompare
+phase='verify container listeners'
 ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$cid")
 python3 - "$ip" "$web" "$closed" <<'PY'
 import socket, sys
@@ -60,6 +69,7 @@ try:
 except (ConnectionRefusedError, TimeoutError):
     pass
 PY
+phase='verify HTTPS and authentication'
 if [[ $variant == kasmvnc ]]; then
     unauthorized=$(curl -ksS --max-time 5 -o /dev/null -w '%{http_code}' "$url")
     invalid=$(curl -ksS --max-time 5 --user 'smoke:incorrect-password' -o /dev/null -w '%{http_code}' "$url")
@@ -69,11 +79,13 @@ else
     curl -kfsS --max-time 5 -o /dev/null "$url"
     python3 .github/ci/vnc-auth-check.py "$cid"
 fi
+phase='verify the HTTPS port does not serve the app over plain HTTP'
 # NGINX may respond 400 to plain HTTP on its TLS port. It must not serve the application.
 plain=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://$address/" 2>/dev/null || true)
 [[ -z $plain || $plain == 000 || $plain == 400 || $plain == 426 ]]
 
 if [[ $rotate == true ]]; then
+    phase='rotate and verify the serving certificate'
     mkdir "$scratch/source"
     for generation in 1 2; do
         openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \

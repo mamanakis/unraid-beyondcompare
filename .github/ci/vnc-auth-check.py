@@ -25,11 +25,25 @@ def read_exact(stream, count):
     return data
 
 
-def main():
-    cid = sys.argv[1]
-    # jlesage's SSL VNC mode wraps RFB in TLS; localhost is the only allowed bind.
-    cmd = ['docker', 'exec', '-i', cid, 'openssl', 's_client', '-quiet', '-connect', '127.0.0.1:5900']
-    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+def probe_command(cid):
+    # The web stack can use a Unix RFB socket even if raw VNC/TCP is disabled.
+    transport = subprocess.check_output([
+        'docker', 'exec', cid, 'sh', '-ec',
+        'if [ -S /tmp/vnc.sock ]; then printf unix; else printf tcp; fi',
+    ], text=True)
+    prefix = ['docker', 'exec', '-i', cid]
+    if transport == 'unix':
+        return '/tmp/vnc.sock', [*prefix, 'nc.openbsd', '-U', '/tmp/vnc.sock']
+    if transport == 'tcp':
+        # Keep compatibility with images that use the loopback TLS listener.
+        return '127.0.0.1:5900 (TLS)', [
+            *prefix, 'openssl', 's_client', '-quiet', '-connect', '127.0.0.1:5900',
+        ]
+    raise RuntimeError(f'unexpected VNC transport probe result: {transport!r}')
+
+
+def check_security_types(cmd):
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             banner = read_exact(proc.stdout, 12)
             if banner not in (b'RFB 003.008\n', b'RFB 003.007\n'):
@@ -41,10 +55,20 @@ def main():
                 raise RuntimeError('RFB returned no security types')
             offered = read_exact(proc.stdout, count)
             if set(offered) != {2}:
-                raise RuntimeError('RFB must offer password authentication and must not offer None')
+                raise RuntimeError(f'expected only VNC password authentication; got RFB types {list(offered)}')
         finally:
             proc.kill()
 
 
+def main():
+    cid = sys.argv[1]
+    endpoint, cmd = probe_command(cid)
+    print(f'Checking noVNC password requirement through {endpoint}', flush=True)
+    check_security_types(cmd)
+
+
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        sys.exit(f'noVNC authentication smoke check failed: {exc}')
