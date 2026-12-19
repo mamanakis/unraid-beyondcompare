@@ -77,6 +77,15 @@ RUN set -eu; \
 RUN printf '#!/bin/sh\nexport HOME=/config\nmkdir -p /config/.config/bcompare5\nexec /usr/bin/bcompare\n' > /startapp.sh && \
     chmod +x /startapp.sh
 
+# Work around a stale nginx path in the base image's certificate monitor.
+RUN set -eu; \
+    monitor=/etc/services.d/certsmonitor/run; \
+    if [ -f "$monitor" ] && [ ! -x /usr/sbin/nginx ] && \
+       grep -Fq '/usr/sbin/nginx' "$monitor"; then \
+        test -x /opt/base/sbin/nginx; \
+        sed -i 's|/usr/sbin/nginx|/opt/base/sbin/nginx|g' "$monitor"; \
+    fi
+
 EXPOSE 5800
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

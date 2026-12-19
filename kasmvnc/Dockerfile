@@ -11,6 +11,7 @@ RUN set -eux && \
         exit 1; \
     fi && \
     apt-get -o APT::Update::Error-Mode=any update && \
+    apt-get -y --with-new-pkgs upgrade && \
     apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
