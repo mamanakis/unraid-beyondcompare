@@ -1,18 +1,18 @@
 {
-  "bootstrapped": false,
-  "updated_at": "2026-12-19T02:32:40Z",
+  "bootstrapped": true,
+  "updated_at": "2026-12-19T03:07:49Z",
   "bcompare": {
-    "version": "",
-    "deb_sha256": ""
+    "version": "5.2.8-33052",
+    "deb_sha256": "69197868428432b61e254277ca2c627f3b03e54b8c48c655b2d30205e7f0791b"
   },
   "variants": {
     "kasmvnc": {
       "base_image": "ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble",
-      "base_digest": ""
+      "base_digest": "sha256:c6d902c207d6e4a66ca41ce36dda549cd58a5bc8d353468b24b0cf780eb528c8"
     },
     "novnc": {
       "base_image": "jlesage/baseimage-gui:ubuntu-24.04-v4",
-      "base_digest": ""
+      "base_digest": "sha256:de10bc7521db2d473042ca3d1b00fe38bc5081066f27ade57e6bc797bed55373"
     }
   }
 }
