@@ -63,7 +63,7 @@ Consumers deploying this repository can rely on and independently verify the fol
    * GitHub Actions are pinned to full 40-character commit SHAs via `pinact` (`.pinact.yaml` `min_age: 7`) and updated weekly by Dependabot with a **7-day supply-chain cooldown** (`cooldown: default-days: 7`) while verified CVE advisories bypass cooldown immediately.
    * PR verification uses no registry write credentials and is enforced through the aggregate `PR verification gate`. Publishing is restricted to the protected `main` branch and the `release` environment. Production promotion is blocked on detected secrets or fixable high/critical vulnerabilities.
 4. **Verifying Published Container Signatures & SLSA Provenance:**
-   Rolling tags are moved only after the staged digest has been tested and required verification has passed. GitHub provenance and Cosign are required by default; private source repositories without Enterprise Cloud must explicitly disable GitHub attestations and keep Cosign enabled. Docker Hub, when configured, stores the same digest with its own verified Cosign signature. Verify by digest:
+   Rolling tags are moved only after the staged digest has been tested and required verification has passed. GitHub provenance and Cosign v3+ are required by default; private source repositories without Enterprise Cloud must explicitly disable GitHub attestations and keep Cosign enabled. Docker Hub, when configured, stores the same digest with its own verified Cosign signature. Verify by digest:
    ```bash
    # Verify GitHub SLSA Build Provenance (replace <owner> with your GitHub username)
    gh attestation verify oci://ghcr.io/<owner>/beyondcompare@sha256:<digest> --repo <owner>/unraid-beyondcompare
