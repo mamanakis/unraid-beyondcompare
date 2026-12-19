@@ -20,7 +20,7 @@ Fixes / Closes: #<!-- issue number, or "N/A" -->
 
 ### If Modifying `Dockerfile`s or `build-lock.json`
 - [ ] **HTTPS-Only Enforced:** Plain HTTP port `3000` remains stripped in `kasmvnc/Dockerfile`, and `SECURE_CONNECTION="1"` + `VNC_LOCALHOST_ONLY="1"` remain enforced in `novnc/Dockerfile`.
-- [ ] **Cryptographic Pinning:** Base images use `@sha256` digests, Scooter Software's APT GPG fingerprint (`EC34ED227AFAE3F2B3C901B6C1A7237B88298120`) is verified via `Signed-By`, and `bcompare` `.deb` SHA-256 verification remains intact.
+- [ ] **Cryptographic Pinning:** Base images use `@sha256` digests, Scooter Software's APT GPG fingerprint (`8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2`) is verified via `Signed-By`, and `bcompare` `.deb` SHA-256 verification remains intact.
 - [ ] **Footprint Discipline:** Added packages use `--no-install-recommends`, clean `/var/lib/apt/lists/*`, and avoid bloating the lightweight `:novnc` (~300 MB) variant.
 
 ### If Modifying `templates/*.xml`
