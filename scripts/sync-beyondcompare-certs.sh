@@ -17,6 +17,8 @@ NOVNC_UID=${NOVNC_UID:-99}
 NOVNC_GID=${NOVNC_GID:-100}
 NOVNC_PORT=${NOVNC_PORT:-5800}
 NOVNC_RELOAD_WAIT=${NOVNC_RELOAD_WAIT:-90}
+# Set to monitor to rely solely on the image's certificate watcher.
+NOVNC_RELOAD_MODE=${NOVNC_RELOAD_MODE:-graceful}
 UNRAID_NOTIFY=${UNRAID_NOTIFY:-/usr/local/emhttp/webGui/scripts/notify}
 
 notify_unraid() {
@@ -138,26 +140,56 @@ sync_pair() {
     return 0
 }
 
+leaf_fingerprint() {
+    local result fp
+    result=$(openssl x509 -noout -fingerprint -sha256 "$@") || return 1
+    fp=${result##*=}
+    [[ $fp =~ ^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$ ]] || return 1
+    printf '%s\n' "${fp^^}"
+}
+
 served_fingerprint() {
     local container=$1 port=$2 raw
-    raw=$(timeout 6 docker exec "$container" openssl s_client -connect "127.0.0.1:$port" \
-        -servername "$TLS_HOSTNAME" -showcerts </dev/null 2>/dev/null) || return 1
-    openssl x509 -noout -fingerprint -sha256 <<<"$raw" 2>/dev/null
+    # Close stdin inside the container, after s_client has been invoked. Do not
+    # mistake a failed TLS handshake that printed a certificate for success.
+    # $1 and $2 are expanded by the container shell, not the host shell.
+    # shellcheck disable=SC2016
+    raw=$(timeout 6 docker exec "$container" sh -c \
+        'exec openssl s_client -connect "$1" -servername "$2" -showcerts -no_ign_eof </dev/null' \
+        sh "127.0.0.1:$port" "$TLS_HOSTNAME") || return 1
+    # Only the first PEM block is the server leaf; do not hash a chain member.
+    leaf_fingerprint <<<"$raw"
 }
 
 wait_for_cert() {
     local container=$1 port=$2 expected=$3 current deadline=$((SECONDS + $4))
     while :; do
-        if current=$(served_fingerprint "$container" "$port") && [[ $current == "$expected" ]]; then
+        if current=$(served_fingerprint "$container" "$port" 2>/dev/null) && [[ $current == "$expected" ]]; then
             return 0
         fi
-        (( SECONDS < deadline )) || return 1
+        if (( SECONDS >= deadline )); then
+            printf 'Expected live leaf: %s\nLast observed live leaf: %s\n' \
+                "$expected" "${current:-unavailable}" >&2
+            # Run one diagnostic handshake with its error stream visible, but
+            # never change a failed verification into success from diagnostics.
+            if [[ -z $current ]]; then served_fingerprint "$container" "$port" >&2 || true; fi
+            return 1
+        fi
         sleep 3
     done
 }
 
+reload_novnc_nginx() {
+    local container=$1
+    local -a nginx=(/opt/base/sbin/nginx -c /opt/base/etc/nginx/nginx.conf -g 'daemon off;')
+    # Match the existing noVNC Dockerfile's certsmonitor override. Test the
+    # candidate configuration before signaling the already-running master.
+    timeout 15 docker exec "$container" "${nginx[@]}" -t &&
+        timeout 15 docker exec "$container" "${nginx[@]}" -s reload
+}
+
 sync_target() {
-    local container=$1 port=$2 root=$3 uid=$4 gid=$5 status backup='' observed
+    local container=$1 port=$2 root=$3 uid=$4 gid=$5 status backup='' observed staged
     [[ -d $root ]] || return 0
     if backup=$(sync_pair "$snapshot/chain" "$snapshot/key" "$root/certs" web-fullchain.pem web-privkey.pem "$uid" "$gid"); then
         printf 'Installed a verified TLS pair for %s.\n' "$container"
@@ -170,9 +202,18 @@ sync_target() {
     fi
     if ! grep -Fxq -- "$container" <<<"$running"; then
         printf '%s is stopped or absent; installed files will be used on startup.\n' "$container"
-    elif ! observed=$(served_fingerprint "$container" "$port") || [[ $observed != "$expected" ]]; then
+    elif ! observed=$(served_fingerprint "$container" "$port" 2>/dev/null) || [[ $observed != "$expected" ]]; then
+        # Check the container sees the exact staged leaf before signaling nginx.
+        # Never print key contents or request a reload for a different mount.
+        if ! staged=$(timeout 6 docker exec "$container" cat /config/certs/web-fullchain.pem | leaf_fingerprint) || [[ $staged != "$expected" ]]; then
+            notify_unraid alert 'noVNC cannot see the staged certificate' "Expected: $expected; in container: ${staged:-unavailable}. Check the /config mount and paths. No reload requested."
+            return 1
+        fi
+        if [[ $NOVNC_RELOAD_MODE == graceful ]] && ! reload_novnc_nginx "$container"; then
+            notify_unraid warning 'noVNC nginx reload command failed' 'See nginx output above; checking whether the watcher can complete the reload. No container restart was attempted.'
+        fi
         if ! wait_for_cert "$container" "$port" "$expected" "$NOVNC_RELOAD_WAIT"; then
-            notify_unraid alert 'noVNC did not serve the renewed cert' "Check certificate monitoring on $container; the next sync rechecks the served cert. Backup: ${backup:-none created this run}."
+            notify_unraid alert 'noVNC did not serve the renewed cert' "Check nginx output on $container; the next sync will retry verification. Backup: ${backup:-none created this run}. No container restart was attempted."
             return 1
         fi
         notify_unraid normal 'TLS certificate verified' "$container is serving the renewed certificate."
@@ -190,6 +231,10 @@ main() {
     fi
     [[ -n $TLS_HOSTNAME && $TLS_MIN_VALIDITY =~ ^[0-9]+$ && $NOVNC_RELOAD_WAIT =~ ^[0-9]+$ &&
        $NOVNC_PORT =~ ^[0-9]+$ && ! -L $TLS_LOCK_DIR ]] || return 1
+    case "$NOVNC_RELOAD_MODE" in
+        graceful|monitor) ;;
+        *) echo 'NOVNC_RELOAD_MODE must be graceful or monitor.' >&2; return 1 ;;
+    esac
     if [[ ! -d $TLS_LOCK_DIR ]]; then mkdir -m 0700 -- "$TLS_LOCK_DIR"; fi
     lock_owner=$(stat -c '%u:%a' -- "$TLS_LOCK_DIR")
     [[ $lock_owner == "$EUID:700" && ! -L $TLS_LOCK_DIR/sync.lock ]] || return 1
@@ -206,7 +251,7 @@ main() {
             notify_unraid alert 'TLS source validation failed' 'Check the chain, hostname, validity and key. No destinations changed.'
             exit 1
         fi
-        expected=$(openssl x509 -in "$snapshot/leaf" -noout -fingerprint -sha256)
+        expected=$(leaf_fingerprint -in "$snapshot/leaf") || exit 1
         sync_target "$NOVNC_CONTAINER" "$NOVNC_PORT" "$NOVNC_APPDATA" "$NOVNC_UID" "$NOVNC_GID" || rc=1
         exit "$rc"
     )
