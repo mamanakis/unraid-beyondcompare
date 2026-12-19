@@ -109,7 +109,7 @@ jobs:
 
           # Validate build-lock.json & YAML configs
           jq -e '
-            .scooter_gpg_fingerprint == "EC34ED227AFAE3F2B3C901B6C1A7237B88298120" and
+            .scooter_gpg_fingerprint == "8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2" and
             ((.bootstrapped == false) or (
               (.bcompare.version | length > 0) and
               (.bcompare.deb_sha256 | test("^[0-9a-f]{64}$")) and

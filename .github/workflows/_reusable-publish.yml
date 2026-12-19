@@ -138,7 +138,7 @@ jobs:
           push: true
           build-args: |
             BASE_IMAGE=${{ inputs.kasm_base_ref }}
-            SCOOTER_GPG_FPR=EC34ED227AFAE3F2B3C901B6C1A7237B88298120
+            SCOOTER_GPG_FPR=8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2
             BC_VERSION=${{ inputs.bc_version }}
             BC_DEB_SHA256=${{ inputs.bc_deb_sha256 }}
           cache-from: type=gha,scope=kasmvnc
@@ -176,7 +176,7 @@ jobs:
           push: true
           build-args: |
             BASE_IMAGE=${{ inputs.novnc_base_ref }}
-            SCOOTER_GPG_FPR=EC34ED227AFAE3F2B3C901B6C1A7237B88298120
+            SCOOTER_GPG_FPR=8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2
             BC_VERSION=${{ inputs.bc_version }}
             BC_DEB_SHA256=${{ inputs.bc_deb_sha256 }}
           cache-from: type=gha,scope=novnc
