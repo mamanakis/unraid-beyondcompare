@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=jlesage/baseimage-gui:ubuntu-24.04-v4
+ARG BASE_IMAGE=jlesage/baseimage-gui:ubuntu-26.04-v4
 FROM ${BASE_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive

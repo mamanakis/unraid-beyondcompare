@@ -13,7 +13,7 @@ The pipeline builds, smoke-tests, and vulnerability-scans two distinct container
 * **Runtime defaults:** Hardening is enabled and passwordless `sudo`, Docker-in-Docker, and Pelorus are disabled by default. Use a dedicated bridge if other containers are untrusted. See the [LinuxServer.io Selkies docs](https://docs.linuxserver.io/selkies/) for browser and upstream runtime requirements.
 
 ### noVNC Build (Lightweight)
-* Wraps Beyond Compare 5 inside `jlesage/baseimage-gui:ubuntu-24.04-v4` (digest-pinned in `build-lock.json`).
+* Wraps Beyond Compare 5 inside `jlesage/baseimage-gui:ubuntu-26.04-v4` (digest-pinned in `build-lock.json`).
 * **HTTPS-Only (`5800`):** Bakes `SECURE_CONNECTION=1` and `VNC_LOCALHOST_ONLY=1` as image defaults; do not override them. The default WebUI uses TLS and raw VNC is not exposed externally; supports required `VNC_PASSWORD` auth, hot-reloaded Let's Encrypt TLS certificates (`/config/certs/`), and automatic app-restart (`KEEP_APP_RUNNING=1`).
 * Footprint: ~300 MB extracted.
 
