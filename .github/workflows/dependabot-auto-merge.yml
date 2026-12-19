@@ -12,6 +12,7 @@ jobs:
   auto-merge:
     name: Queue Passing Dependabot PR for Native Auto-Merge
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
@@ -24,13 +25,14 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           AUTO_APPROVE: ${{ vars.DEPENDABOT_AUTO_APPROVE }}
           GH_TOKEN: ${{ secrets.AUTOMERGE_PAT || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
-          PR_JSON=$(gh pr list --repo "$GH_REPO" --head "$HEAD_BRANCH" --state open \
+          PR_JSON=$(gh pr list --repo "$GH_REPO" --head "$HEAD_BRANCH" --base "$DEFAULT_BRANCH" --state open \
             --json url,author,headRefOid --jq '.[0] // empty')
           if [ -z "$PR_JSON" ]; then
             echo "No open pull request found for branch '${HEAD_BRANCH}'; skipping."
@@ -62,8 +64,6 @@ jobs:
           echo "Requesting native auto-merge for ${PR_URL} at verified commit ${HEAD_SHA}..."
           if gh pr merge --auto --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
             echo "GitHub accepted the merge request for ${PR_URL}."
-          elif gh pr merge --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
-            echo "GitHub accepted the fallback merge request for ${PR_URL}."
           else
             echo "::warning::Could not merge or enable auto-merge for ${PR_URL}. Check the PR head, repository rules, auto-merge settings, and token permissions."
             exit 1

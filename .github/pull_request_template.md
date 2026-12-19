@@ -5,10 +5,10 @@ Fixes / Closes: #<!-- issue number, or "N/A" -->
 
 ## Change Scope & Release Impact
 > [!NOTE]
-> Only changes touching `build-lock.json`, `kasmvnc/**`, or `novnc/**` trigger **`Release Container Images`** (`cd-release.yml`) after merge. Workflow, template, and documentation PRs validate in `development` without pushing new container images.
+> Build inputs can trigger **`Release Container Images`** after merge to main. PRs use `development` without registry write access. Maintainers may also reconcile by dispatch or schedule.
 
 - [ ] **Container Image / Lockfile (`Triggers GHCR Publish`):** `build-lock.json`, `kasmvnc/**`, or `novnc/**`
-- [ ] **APT Signing Key (`Full Verification; CODEOWNERS Review Required`):** [`SCOOTER_GPG_FPR`](SCOOTER_GPG_FPR)
+- [ ] **APT Signing Key (`Full Verification; CODEOWNERS Review Required; Release Reconciliation`):** [`SCOOTER_GPG_FPR`](SCOOTER_GPG_FPR)
 - [ ] **Unraid XML Templates (`No Image Rebuild`):** `templates/unraid-dockerMan-template*.xml`
 - [ ] **CI/CD & Governance (`CODEOWNERS Review Required`):** `.github/workflows/*`, `.github/dependabot.yml`, `.pinact.yaml`, or rulesets
 - [ ] **Documentation / Helper Scripts (`Fast-Path Verify`):** `README.md`, `SECURITY.md`, or Unraid scripts
@@ -30,10 +30,10 @@ Fixes / Closes: #<!-- issue number, or "N/A" -->
 
 ### If Modifying `.github/workflows/*`
 - [ ] **Script-Injection Safe:** Zero `${{ ... }}` expressions interpolated directly inside `run:` blocks (all GitHub contexts/inputs passed strictly via `env:`).
-- [ ] **Least Privilege & Action Pinning:** Top-level `permissions: {}` with minimal job-level scopes; newly added Actions are SHA-pinned with `# vX.Y.Z` comments (or ready for `pinact.yml`).
+- [ ] **Least Privilege & Action Pinning:** Top-level `permissions: {}` with minimal job-level scopes; all remote actions are SHA-pinned with `# vX.Y.Z` comments.
 
 ## Verification & Testing Performed
-Describe how you tested these changes (e.g., `gate / Build verification` CI run, local `docker build`, `xmllint`, or testing on a disposable Unraid share):
+Describe how you tested these changes (e.g., `PR verification gate` CI run, local `docker build`, `xmllint`, or testing on a disposable Unraid share):
 
 ```text
 Paste test commands, image size delta, or verification notes here

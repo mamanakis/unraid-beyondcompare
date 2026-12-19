@@ -14,127 +14,28 @@ permissions: {}
 jobs:
   update-lock:
     name: Resolve Upstream Digests & Open Lockfile PR
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
       pull-requests: write
-      packages: read
       actions: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Log in to GHCR for variant health check
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Resolve signed APT metadata & upstream base digests
+      - name: Resolve and validate signed APT metadata and base digests
         id: resolve
-        run: |
-          set -euo pipefail
-          GPG_FPR=$(cat .github/SCOOTER_GPG_FPR)
-          if [[ ! "$GPG_FPR" =~ ^[0-9A-F]{40}$ ]]; then
-            echo "::error file=.github/SCOOTER_GPG_FPR::Expected a 40-character uppercase hex fingerprint."
-            exit 1
-          fi
-          KASM_IMG=$(jq -r '.variants.kasmvnc.base_image' build-lock.json)
-          NOVNC_IMG=$(jq -r '.variants.novnc.base_image' build-lock.json)
+        run: bash .github/ci/resolve-inputs.sh update
 
-          KASM_DIG=$(docker buildx imagetools inspect "$KASM_IMG" --format '{{json .Manifest}}' | jq -r '.digest')
-          NOVNC_DIG=$(docker buildx imagetools inspect "$NOVNC_IMG" --format '{{json .Manifest}}' | jq -r '.digest')
-
-          APT_META=$(
-            docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -e EXPECTED_FPR="$GPG_FPR" \
-              ubuntu:24.04 bash -se <<'APT_SCRIPT' | tr -d '[:space:]'
-          apt-get update -qq
-          apt-get install -y --no-install-recommends ca-certificates gnupg wget -qq >/dev/null
-          GNUPGHOME=$(mktemp -d)
-          export GNUPGHOME
-          chmod 0700 "$GNUPGHOME"
-          wget -U 'Mozilla/5.0' -qO /tmp/scooter.asc 'https://www.scootersoftware.com/DEB-GPG-KEY-scootersoftware.asc'
-          gpg --batch --quiet --import /tmp/scooter.asc
-          ACTUAL_FPR=$(gpg --batch --with-colons --fingerprint | awk -F: '/^fpr:/ {print $10; exit}')
-          if [ "$ACTUAL_FPR" != "$EXPECTED_FPR" ]; then
-            echo "GPG mismatch: $ACTUAL_FPR" >&2
-            exit 1
-          fi
-          install -m 0755 -d /etc/apt/keyrings
-          gpg --batch --yes --export "$EXPECTED_FPR" > /etc/apt/keyrings/scootersoftware.gpg
-          chmod 0644 /etc/apt/keyrings/scootersoftware.gpg
-          printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/scootersoftware.gpg] https://www.scootersoftware.com/ bcompare4 non-free' > /etc/apt/sources.list.d/scootersoftware.list
-          apt-get update -qq
-          VER=$(apt-cache policy bcompare | awk '/Candidate:/ {print $2; exit}')
-          SHA=$(apt-cache show "bcompare=${VER}" | awk '/^SHA256:/ {print $2; exit}')
-          printf '%s|%s\n' "$VER" "$SHA"
-          APT_SCRIPT
-          )
-          IFS='|' read -r BC_VER BC_SHA256 <<<"$APT_META"
-
-          if [ -z "$BC_VER" ] || [ "$BC_VER" = "(none)" ] || [[ ! "$BC_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "::error::Failed to resolve valid APT version/SHA256 (${BC_VER} | ${BC_SHA256})."
-            exit 1
-          fi
-
-          NOW_UTC=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
-          jq --arg now "$NOW_UTC" \
-             --arg ver "$BC_VER" \
-             --arg sha "$BC_SHA256" \
-             --arg kdig "$KASM_DIG" \
-             --arg ndig "$NOVNC_DIG" \
-             '.bootstrapped = true
-              | .updated_at = $now
-              | .bcompare.version = $ver
-              | .bcompare.deb_sha256 = $sha
-              | .variants.kasmvnc.base_digest = $kdig
-              | .variants.novnc.base_digest = $ndig' build-lock.json > build-lock.tmp
-
-          if cmp -s <(jq 'del(.updated_at)' build-lock.json) <(jq 'del(.updated_at)' build-lock.tmp); then
-            rm -f build-lock.tmp
-            CHANGED=false
-          else
-            mv build-lock.tmp build-lock.json
-            CHANGED=true
-          fi
-          printf 'changed=%s\nbc_version=%s\n' "$CHANGED" "$BC_VER" >> "$GITHUB_OUTPUT"
-
-      - name: Self-heal missing GHCR variant when lockfile is already current
+      - name: Reconcile the published variants when the lockfile is already current
         if: steps.resolve.outputs.changed == 'false'
         env:
-          GH_OWNER: ${{ github.repository_owner }}
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ secrets.AUTOMERGE_PAT || secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          OWNER_LC=$(printf '%s' "$GH_OWNER" | tr '[:upper:]' '[:lower:]')
-          CONTAINER_IMAGE="ghcr.io/${OWNER_LC}/beyondcompare"
-
-          MISSING="false"
-          for tag in kasmvnc novnc; do
-            ERR=$(mktemp)
-            if ! skopeo inspect "docker://${CONTAINER_IMAGE}:${tag}" >/dev/null 2>"$ERR"; then
-              if grep -Eqi 'manifest unknown|name unknown|not found|404' "$ERR"; then
-                echo "::warning::Variant :${tag} is missing in GHCR; triggering Release Container Images recovery run."
-                MISSING="true"
-              else
-                cat "$ERR" >&2
-                rm -f "$ERR"
-                exit 1
-              fi
-            fi
-            rm -f "$ERR"
-          done
-
-          if [ "$MISSING" = "true" ]; then
-            gh workflow run cd-release.yml --repo "$GH_REPO" --ref main
-          fi
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run cd-release.yml --repo "$GITHUB_REPOSITORY" --ref main
 
       - name: Open or update Lockfile Pull Request & enable Native Auto-Merge
         if: steps.resolve.outputs.changed == 'true'
@@ -147,6 +48,7 @@ jobs:
           set -euo pipefail
           PR_BRANCH="chore/update-build-lock"
 
+          [[ "$BASE_BRANCH" == main ]] || { echo 'This repository publishes only from main.' >&2; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$PR_BRANCH"
@@ -169,5 +71,7 @@ jobs:
               --title "chore(lock): pin Beyond Compare ${BC_VER} & base digests" --body "$BODY")
           fi
 
-          gh pr merge --auto --squash --delete-branch "$PR_URL" \
-            || echo "::notice::Enable 'Allow auto-merge' in Repository Settings (and set AUTOMERGE_PAT if using GITHUB_TOKEN so PR CI triggers)."
+          gh pr merge --auto --squash --delete-branch "$PR_URL" || {
+            echo '::error::Could not queue auto-merge. Check the open PR, branch rules and token permissions.'
+            exit 1
+          }

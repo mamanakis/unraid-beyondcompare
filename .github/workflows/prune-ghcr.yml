@@ -2,109 +2,54 @@ name: Prune Old GHCR Tags
 
 on:
   schedule:
-    # Runs monthly on the 1st at 04:15 UTC (Dry-run unless vars.GHCR_PRUNE_ENABLED == 'true')
     - cron: '15 4 1 * *'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Dry-run mode (preview candidates in Job Summary without deleting)'
+        description: 'Preview candidates without deleting'
         required: false
         default: true
         type: boolean
 
+concurrency:
+  group: beyondcompare-ghcr
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
-  prune:
-    name: Prune >= 1-Year Historical Version Tags (Per Variant)
+  preview:
+    name: Preview Historical GHCR Retention
+    if: github.ref == 'refs/heads/main' && (vars.GHCR_PRUNE_ENABLED != 'true' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != false))
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Evaluate retention without write permissions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/prune-ghcr.py
+
+  prune:
+    name: Revalidate and Delete Eligible GHCR Versions
+    if: github.ref == 'refs/heads/main' && vars.GHCR_PRUNE_ENABLED == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: registry-maintenance
     permissions:
       contents: read
       packages: write
     steps:
-      - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-
-      - name: Evaluate per-variant GHCR retention policy
+      - name: Re-read current tags and apply the protected retention rule
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_OWNER: ${{ github.repository_owner }}
-          OWNER_TYPE: ${{ github.event.repository.owner.type }}
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
-          PRUNE_ENABLED_VAR: ${{ vars.GHCR_PRUNE_ENABLED }}
-        run: |
-          set -euo pipefail
-          OWNER_LC=$(printf '%s' "$GH_OWNER" | tr '[:upper:]' '[:lower:]')
-          API_SCOPE="users"
-          if [ "$OWNER_TYPE" = "Organization" ]; then
-            API_SCOPE="orgs"
-          fi
-
-          DRY_RUN="true"
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_DRY_RUN" = "false" ]; then
-            DRY_RUN="false"
-          elif [ "$EVENT_NAME" = "schedule" ] && [ "$PRUNE_ENABLED_VAR" = "true" ]; then
-            DRY_RUN="false"
-          fi
-
-          ACTIVE_VER=$(jq -er '.bcompare.version | strings | select(length > 0)' build-lock.json)
-
-          VERSIONS_JSON=$(
-            gh api --paginate "/${API_SCOPE}/${OWNER_LC}/packages/container/beyondcompare/versions?per_page=100" \
-              --jq '.[]' | jq -s '.'
-          )
-
-          # Exclude untagged and active package versions. Require all tags on a version
-          # to match the same variant's pattern, then keep its two newest matches.
-          CANDIDATES=$(printf '%s' "$VERSIONS_JSON" | jq -r --arg active "$ACTIVE_VER" '
-            def variant_candidates($suffix):
-              [
-                .[]
-                | select((.metadata.container.tags // [] | length) > 0)
-                | select(.metadata.container.tags | all(
-                    test("^[0-9]+[.][0-9]+.*-" + $suffix + "$") and
-                    (startswith($active + "-") | not)
-                  ))
-              ]
-              | sort_by(.updated_at) | reverse
-              | .[2:]
-              | .[]
-              | select((now - (.updated_at | sub("[.][0-9]+"; "") | sub("[+]00:00$"; "Z") | fromdateiso8601)) >= 31536000)
-              | "\($suffix)\t\(.id)\t\(.updated_at)\t\(.metadata.container.tags | join(","))";
-
-            (variant_candidates("kasmvnc"), variant_candidates("novnc"))
-          ')
-
-          MODE="DRY-RUN"
-          if [ "$DRY_RUN" = "false" ]; then
-            MODE="LIVE DELETE"
-          fi
-          TICK='`'
-          printf '### 🧹 GHCR Retention Report (Mode: %s)\n\n' "$TICK$MODE$TICK" >> "$GITHUB_STEP_SUMMARY"
-
-          if [ -z "$CANDIDATES" ]; then
-            echo "No allowlisted historical tags >= 365 days old eligible for pruning." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          printf '%s\n' \
-            '| Variant | Version ID | Updated At | Tags | Action |' \
-            '|:---|:---|:---|:---|:---|' >> "$GITHUB_STEP_SUMMARY"
-
-          while IFS=$'\t' read -r VARIANT VERSION_ID UPDATED_AT TAGS; do
-            [ -z "$VERSION_ID" ] && continue
-            if [ "$DRY_RUN" = "true" ]; then
-              echo "[DRY-RUN] Would delete ${VARIANT} version ${VERSION_ID} (${TAGS}, updated ${UPDATED_AT})"
-              ACTION="Dry-Run (Kept)"
-            else
-              echo "Deleting ${VARIANT} version ${VERSION_ID} (${TAGS})..."
-              gh api -X DELETE "/${API_SCOPE}/${OWNER_LC}/packages/container/beyondcompare/versions/${VERSION_ID}"
-              ACTION="Deleted"
-            fi
-            printf '| %s | %s | %s | %s | %s |\n' \
-              "$TICK$VARIANT$TICK" "$TICK$VERSION_ID$TICK" "$TICK$UPDATED_AT$TICK" \
-              "$TICK$TAGS$TICK" "$ACTION" >> "$GITHUB_STEP_SUMMARY"
-          done <<<"$CANDIDATES"
+          GH_TOKEN: ${{ github.token }}
+          PRUNE_ENABLED: ${{ vars.GHCR_PRUNE_ENABLED }}
+        run: python3 .github/ci/prune-ghcr.py --delete
