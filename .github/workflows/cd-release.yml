@@ -9,7 +9,7 @@ on:
       - 'novnc/**'
       - '.github/ci/**'
       - '.github/SCOOTER_GPG_FPR'
-      - '.trivyignore'
+      - '.trivyignore.yaml'
       - 'scripts/sync-beyondcompare-certs.sh'
   schedule:
     # Reconcile a missed or partial release, including after a superseded run.

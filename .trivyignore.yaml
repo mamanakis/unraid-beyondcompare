@@ -1,0 +1,41 @@
+vulnerabilities:
+  - id: CVE-2026-97044
+    paths:
+      - usr/bin/pebble
+    expired_at: 2027-11-11
+    statement: Upstream jlesage/baseimage-gui precompiled /usr/bin/pebble (Go stdlib v1.27.3). Cannot be patched via apt-get; re-evaluate after upstream base image rebuilds.
+  - id: CVE-2026-97047
+    paths:
+      - usr/bin/pebble
+    expired_at: 2027-11-11
+    statement: Upstream jlesage/baseimage-gui precompiled /usr/bin/pebble (Go stdlib v1.27.3). Cannot be patched via apt-get; re-evaluate after upstream base image rebuilds.
+  - id: CVE-2026-97048
+    paths:
+      - usr/bin/pebble
+    expired_at: 2027-11-11
+    statement: Upstream jlesage/baseimage-gui precompiled /usr/bin/pebble (Go stdlib v1.27.3). Cannot be patched via apt-get; re-evaluate after upstream base image rebuilds.
+  - id: CVE-2026-97049
+    paths:
+      - usr/bin/pebble
+    expired_at: 2027-11-11
+    statement: Upstream jlesage/baseimage-gui precompiled /usr/bin/pebble (Go stdlib v1.27.3). Cannot be patched via apt-get; re-evaluate after upstream base image rebuilds.
+  - id: CVE-2026-97050
+    paths:
+      - usr/bin/pebble
+    expired_at: 2027-11-11
+    statement: Upstream jlesage/baseimage-gui precompiled /usr/bin/pebble (Go stdlib v1.27.3). Cannot be patched via apt-get; re-evaluate after upstream base image rebuilds.
+  - id: CVE-2026-97053
+    paths:
+      - usr/bin/pebble
+    expired_at: 2027-11-11
+    statement: Upstream jlesage/baseimage-gui precompiled /usr/bin/pebble (Go stdlib v1.27.3). Cannot be patched via apt-get; re-evaluate after upstream base image rebuilds.
+
+misconfigurations:
+  - id: AVD-DS-0002
+    statement: Container requires root user for jlesage/baseimage-gui init scripts
+
+secrets:
+  - id: private-key
+    paths:
+      - etc/ssl/private/ssl-cert-snakeoil.key
+    statement: Default snakeoil key present in development image

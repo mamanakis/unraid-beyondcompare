@@ -109,7 +109,7 @@ def build_fields(doc, variant):
 
 def content_key(fields, variant):
     h = hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(',', ':')).encode())
-    for path in (variant, '.github/ci', '.github/workflows/_reusable-publish.yml', '.trivyignore', 'scripts/sync-beyondcompare-certs.sh'):
+    for path in (variant, '.github/ci', '.github/workflows/_reusable-publish.yml', '.trivyignore.yaml', 'scripts/sync-beyondcompare-certs.sh'):
         h.update(subprocess.check_output(['git', 'ls-tree', 'HEAD', '--', path]))
     return h.hexdigest()
 
