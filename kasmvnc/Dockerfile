@@ -31,7 +31,7 @@ RUN set -eux && \
     gpg --batch --yes --export "$SCOOTER_GPG_FPR" > /etc/apt/keyrings/scootersoftware.gpg && \
     chmod 0644 /etc/apt/keyrings/scootersoftware.gpg && \
     rm -rf "$GNUPGHOME" /tmp/scooter.asc && \
-    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/scootersoftware.gpg] https://www.scootersoftware.com/ bcompare4 non-free" \
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/scootersoftware.gpg] https://www.scootersoftware.com/debian/ bcompare5 non-free" \
         > /etc/apt/sources.list.d/scootersoftware.list && \
     wget -U "Mozilla/5.0" -qO /kclient/public/icon.png \
         "https://www.scootersoftware.com/images/media_BeyondCompareIcon512x512.png" && \

@@ -59,6 +59,21 @@ class LockTests(unittest.TestCase):
         self.assertFalse(self.doc['bootstrapped'])
         self.assertEqual(self.doc['bcompare']['version'], '')
 
+    def test_bc4_lock_can_be_migrated_but_not_used_to_build(self):
+        digest = 'sha256:' + '0' * 64
+        legacy = lock.candidate(self.doc, '5.2.7-32913', 'a' * 64, digest, digest)
+        legacy['bcompare']['version'] = '4.4.7-28397'
+        self.assertEqual(lock.validate(legacy), legacy)
+        with self.assertRaisesRegex(ValueError, 'expected a Beyond Compare 5 package'):
+            lock.candidate(legacy, '4.4.7-28397', 'a' * 64, digest, digest)
+        for variant in lock.VARIANTS:
+            with self.subTest(variant=variant):
+                with self.assertRaisesRegex(ValueError, 'expected a Beyond Compare 5 package'):
+                    lock.build_fields(legacy, variant)
+        fresh = lock.candidate(legacy, '5.2.8-33052', 'b' * 64, digest, digest)
+        self.assertEqual(fresh['bcompare'], {'version': '5.2.8-33052', 'deb_sha256': 'b' * 64})
+        self.assertEqual(legacy['bcompare']['version'], '4.4.7-28397')
+
     def test_fingerprint_is_single_line(self):
         expected = (ROOT / lock.ANCHOR).read_bytes().rstrip(b'\n')
         with tempfile.TemporaryDirectory() as temp:

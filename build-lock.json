@@ -1,9 +1,9 @@
 {
-  "bootstrapped": true,
+  "bootstrapped": false,
   "updated_at": "2026-12-19T02:32:40Z",
   "bcompare": {
-    "version": "4.4.7-28397",
-    "deb_sha256": "e005934a86295611a6041c5cc075dd83508677fd38fbcc8bf69bbe807aec8fa5"
+    "version": "",
+    "deb_sha256": ""
   },
   "variants": {
     "kasmvnc": {
