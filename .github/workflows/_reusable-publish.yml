@@ -180,9 +180,7 @@ jobs:
       - name: Install Cosign v2 via the pinned v3 installer
         if: steps.plan.outputs.publish == 'true' && vars.ENABLE_KEYLESS_COSIGN != 'false'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: 'v2.6.6'
-
+        
       - name: Sign and verify the digest on every configured registry before promotion
         if: steps.plan.outputs.publish == 'true' && vars.ENABLE_KEYLESS_COSIGN != 'false'
         env:
