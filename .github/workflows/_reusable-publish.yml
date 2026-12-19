@@ -28,7 +28,7 @@ jobs:
       id-token: write
     steps:
       - name: Check out the exact release commit
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -139,7 +139,7 @@ jobs:
 
       - name: Attest the verified GHCR digest when enabled
         if: steps.plan.outputs.publish == 'true' && vars.ENABLE_GITHUB_ATTESTATIONS != 'false'
-        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.registries.outputs.repo }}
           subject-digest: ${{ steps.stage.outputs.digest }}
@@ -164,7 +164,7 @@ jobs:
 
       - name: Install Cosign v2 via the pinned v3 installer
         if: steps.plan.outputs.publish == 'true' && vars.ENABLE_KEYLESS_COSIGN != 'false'
-        uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159 # v3.9.2
+        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
         with:
           cosign-release: 'v2.6.6'
 
