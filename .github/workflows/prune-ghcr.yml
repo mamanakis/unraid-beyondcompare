@@ -91,10 +91,10 @@ jobs:
             [ -z "$VERSION_ID" ] && continue
             if [ "$DRY_RUN" = "true" ]; then
               echo "[DRY-RUN] Would delete ${VARIANT} version ${VERSION_ID} (${TAGS}, updated ${UPDATED_AT})"
-              echo "| \`${VARIANT}\` | \`\\({VERSION_ID}\` \vert{} \`\\){UPDATED_AT}\` | \`\\({TAGS}\` \vert{} Dry-Run (Kept) \vert{}" >> "\\)GITHUB_STEP_SUMMARY"
+              echo "| \`${VARIANT}\` | \`${VERSION_ID}\` | \`${UPDATED_AT}\` | \`${TAGS}\` | Dry-Run (Kept) |" >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "Deleting ${VARIANT} version \\({VERSION_ID} (\\){TAGS})..."
-              gh api -X DELETE "/${API_SCOPE}/\\({OWNER_LC}/packages/container/beyondcompare/versions/\\){VERSION_ID}"
-              echo "| \`${VARIANT}\` | \`\\({VERSION_ID}\` \vert{} \`\\){UPDATED_AT}\` | \`\\({TAGS}\` \vert{} Deleted \vert{}" >> "\\)GITHUB_STEP_SUMMARY"
+              echo "Deleting ${VARIANT} version ${VERSION_ID} (${TAGS})..."
+              gh api -X DELETE "/${API_SCOPE}/${OWNER_LC}/packages/container/beyondcompare/versions/${VERSION_ID}"
+              echo "| \`${VARIANT}\` | \`${VERSION_ID}\` | \`${UPDATED_AT}\` | \`${TAGS}\` | Deleted |" >> "$GITHUB_STEP_SUMMARY"
             fi
           done <<<"$CANDIDATES"
