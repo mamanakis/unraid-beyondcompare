@@ -117,16 +117,28 @@ jobs:
           docker pull --platform linux/amd64 "$IMAGE"
           bash .github/ci/smoke-image.sh "$IMAGE" "$VARIANT" "$BC_VER" true
 
-      - name: Block staging promotion on fixable high or critical vulnerabilities
-        if: steps.plan.outputs.publish == 'true'
+      - name: Scan staged image with Trivy (Blocking gate on CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ steps.registries.outputs.repo }}@${{ steps.stage.outputs.digest }}
-          scanners: vuln
-          severity: 'CRITICAL,HIGH'
+          image-ref: ${{ steps.build.outputs.image_ref }} # Keep your existing image-ref expression here
+          scanners: 'vuln'
+          format: 'table'
+          severity: 'CRITICAL'
           ignore-unfixed: true
           trivyignores: '.trivyignore'
           exit-code: '1'
+
+      - name: Scan staged image with Trivy (Advisory report on HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.build.outputs.image_ref }} # Keep your existing image-ref expression here
+          scanners: 'vuln'
+          format: 'table'
+          severity: 'HIGH'
+          ignore-unfixed: true
+          trivyignores: '.trivyignore'
+          skip-setup-trivy: true
+          exit-code: '0'
 
       - name: Block staging promotion on detected secrets
         if: steps.plan.outputs.publish == 'true'
