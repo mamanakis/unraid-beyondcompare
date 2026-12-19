@@ -17,7 +17,7 @@ install -m 0755 -d /etc/apt/keyrings
 gpg --batch --export "$EXPECTED_FPR" > /etc/apt/keyrings/scootersoftware.gpg
 test -s /etc/apt/keyrings/scootersoftware.gpg
 chmod 0644 /etc/apt/keyrings/scootersoftware.gpg
-printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/scootersoftware.gpg] https://www.scootersoftware.com/ bcompare4 non-free' > /etc/apt/sources.list.d/scootersoftware.list
+printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/scootersoftware.gpg] https://www.scootersoftware.com/debian/ bcompare5 non-free' > /etc/apt/sources.list.d/scootersoftware.list
 # Limit candidate metadata to the vendor index, not another configured APT source.
 source_opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/scootersoftware.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0)
 apt-get "${source_opts[@]}" -o APT::Update::Error-Mode=any update -qq >&2

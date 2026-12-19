@@ -82,7 +82,13 @@ def outputs(fields):
             print(f'{key}={value}', file=f)
 
 
+def require_bc5(version):
+    if not matches(VERSION, version) or not version.startswith('5.'):
+        raise ValueError(f'expected a Beyond Compare 5 package, got {version!r}; regenerate the pins from the signed BC5 APT index')
+
+
 def candidate(doc, version, sha, kasm, novnc):
+    require_bc5(version)
     doc = json.loads(json.dumps(doc))
     doc['bootstrapped'] = True
     doc['bcompare'] = {'version': version, 'deb_sha256': sha}
@@ -92,6 +98,8 @@ def candidate(doc, version, sha, kasm, novnc):
 
 
 def build_fields(doc, variant):
+    # Old locks remain readable by the updater, but cannot drive a build.
+    require_bc5(doc['bcompare']['version'])
     pins = doc['variants'][variant]
     ref = pins['base_image'].rsplit(':', 1)[0] + '@' + pins['base_digest']
     return dict(gpg_fpr=fingerprint(), bc_version=doc['bcompare']['version'],
