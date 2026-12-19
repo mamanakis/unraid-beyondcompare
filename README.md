@@ -53,12 +53,14 @@ The pipeline builds, smoke-tests, and vulnerability-scans two distinct container
 
 ### Step 2: Bootstrap `build-lock.json` & Publish Initial Images
 1. Open the **Actions** tab, select **Update Build Lockfile**, and click **Run workflow**.
-2. That run verifies Scooter Software's GPG fingerprint (`8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2`), writes the live `bcompare` version, `.deb` SHA-256, and upstream base-image digests into root `build-lock.json`, opens a PR, runs **`gate / Build verification`** in `development`, and auto-merges into `main`.
+2. That run verifies Scooter Software's GPG fingerprint against [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), writes the live `bcompare` version, `.deb` SHA-256, and upstream base-image digests into root `build-lock.json`, opens a PR, runs **`gate / Build verification`** in `development`, and auto-merges into `main`.
 3. Upon merge to `main`, **Release Container Images** automatically publishes and signs both `:latest` (`:kasmvnc`) and `:novnc` in your private `ghcr.io/mamanakis/beyondcompare` registry.
 4. Verify SLSA build provenance at any time with:
    ```bash
    gh attestation verify oci://ghcr.io/mamanakis/beyondcompare:latest --owner mamanakis
    ```
+
+A change to [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR) alone triggers a full verification build for both variants, but does not trigger publishing. To republish both images after merging a fingerprint-only change, run **Release Container Images** on `main` with `force_publish_all` enabled.
 
 ---
 

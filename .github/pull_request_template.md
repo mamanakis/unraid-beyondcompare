@@ -8,6 +8,7 @@ Fixes / Closes: #<!-- issue number, or "N/A" -->
 > Only changes touching `build-lock.json`, `kasmvnc/**`, or `novnc/**` trigger **`Release Container Images`** (`cd-release.yml`) after merge. Workflow, template, and documentation PRs validate in `development` without pushing new container images.
 
 - [ ] **Container Image / Lockfile (`Triggers GHCR Publish`):** `build-lock.json`, `kasmvnc/**`, or `novnc/**`
+- [ ] **APT Signing Key (`Full Verification; CODEOWNERS Review Required`):** [`SCOOTER_GPG_FPR`](SCOOTER_GPG_FPR)
 - [ ] **Unraid XML Templates (`No Image Rebuild`):** `templates/unraid-dockerMan-template*.xml`
 - [ ] **CI/CD & Governance (`CODEOWNERS Review Required`):** `.github/workflows/*`, `.github/dependabot.yml`, `.pinact.yaml`, or rulesets
 - [ ] **Documentation / Helper Scripts (`Fast-Path Verify`):** `README.md`, `SECURITY.md`, or Unraid scripts
@@ -18,9 +19,9 @@ Fixes / Closes: #<!-- issue number, or "N/A" -->
 - [ ] **Clean Git Tree (EULA):** No proprietary Beyond Compare binaries, vendor icons, `BC5Key.txt` license keys, or secrets/PATs are committed.
 - [ ] **Documentation Parity:** If ports, environment variables, mounts, or schedules changed, `README.md` and `SECURITY.md` are updated to match 100%.
 
-### If Modifying `Dockerfile`s or `build-lock.json`
+### If Modifying `Dockerfile`s, `build-lock.json`, or `.github/SCOOTER_GPG_FPR`
 - [ ] **HTTPS-Only Enforced:** Plain HTTP port `3000` remains stripped in `kasmvnc/Dockerfile`, and `SECURE_CONNECTION="1"` + `VNC_LOCALHOST_ONLY="1"` remain enforced in `novnc/Dockerfile`.
-- [ ] **Cryptographic Pinning:** Base images use `@sha256` digests, Scooter Software's APT GPG fingerprint (`8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2`) is verified via `Signed-By`, and `bcompare` `.deb` SHA-256 verification remains intact.
+- [ ] **Cryptographic Pinning:** Base images use `@sha256` digests, the downloaded Scooter Software APT signing key matches the fingerprint in [`SCOOTER_GPG_FPR`](SCOOTER_GPG_FPR) before it is exported to the `Signed-By` keyring, and `bcompare` `.deb` SHA-256 verification remains intact.
 - [ ] **Footprint Discipline:** Added packages use `--no-install-recommends`, clean `/var/lib/apt/lists/*`, and avoid bloating the lightweight `:novnc` (~300 MB) variant.
 
 ### If Modifying `templates/*.xml`
