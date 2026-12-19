@@ -74,6 +74,8 @@ if [[ $variant == kasmvnc ]]; then
     unauthorized=$(curl -ksS --max-time 5 -o /dev/null -w '%{http_code}' "$url")
     invalid=$(curl -ksS --max-time 5 --user 'smoke:incorrect-password' -o /dev/null -w '%{http_code}' "$url")
     authorized=$(curl -ksS --max-time 5 --user "smoke:$password" -o /dev/null -w '%{http_code}' "$url")
+    printf 'KasmVNC HTTPS auth: no_credentials=%s wrong_password=%s correct_password=%s\n' \
+    "$unauthorized" "$invalid" "$authorized"
     [[ $unauthorized == 401 && $invalid == 401 && $authorized =~ ^2[0-9]{2}$ ]]
 else
     curl -kfsS --max-time 5 -o /dev/null "$url"
