@@ -50,7 +50,7 @@ ARG BC_VERSION=""
 ARG BC_DEB_SHA256=""
 RUN set -eu; \
     if [ -n "$BC_VERSION" ] || [ -n "$BC_DEB_SHA256" ]; then \
-        [ -n "$BC_VERSION" ] && [ "${#BC_DEB_SHA256}" -eq 64 ] || { echo 'Pass both BC_VERSION and a 64-character BC_DEB_SHA256.' >&2; exit 1; }; \
+        if [ -z "$BC_VERSION" ] || [ "${#BC_DEB_SHA256}" -ne 64 ]; then echo 'Pass both BC_VERSION and a 64-character BC_DEB_SHA256.' >&2; exit 1; fi; \
         case "$BC_DEB_SHA256" in *[!0-9a-f]*) echo 'BC_DEB_SHA256 must be lowercase hexadecimal.' >&2; exit 1 ;; esac; \
     fi; \
     apt-get -o APT::Update::Error-Mode=any update; \
@@ -63,7 +63,7 @@ RUN set -eu; \
         cd "$work"; \
         apt-get download "bcompare=${BC_VERSION}" || exit 1; \
         set -- ./bcompare_*.deb; \
-        [ "$#" -eq 1 ] && [ -f "$1" ] || { echo 'Expected exactly one bcompare archive.' >&2; exit 1; }; \
+        if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then echo 'Expected exactly one bcompare archive.' >&2; exit 1; fi; \
         printf '%s  %s\n' "$BC_DEB_SHA256" "$1" | sha256sum -c - || exit 1; \
         apt-get install -y --no-install-recommends "$1" || exit 1; \
         cd /; \
@@ -87,4 +87,4 @@ RUN set -eu; \
 EXPOSE 5800
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD ["/bin/sh", "-c", "[ -n \"${VNC_PASSWORD:-}\" ] && curl -kfsS --max-time 3 -o /dev/null https://127.0.0.1:${WEB_LISTENING_PORT:-5800}/"]
+    CMD ["/bin/sh", "-c", "scheme=https; [ \"${SECURE_CONNECTION:-1}\" = \"0\" ] && scheme=http; curl -kfsS --max-time 3 -o /dev/null \"${scheme}://127.0.0.1:${WEB_LISTENING_PORT:-5800}/\""]

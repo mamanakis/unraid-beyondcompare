@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
-# A serving UI must challenge anonymous requests rather than simply answer TLS.
 code=$(curl -q --noproxy '*' -ksS --max-time 3 -o /dev/null -w '%{http_code}' \
     "https://127.0.0.1:${CUSTOM_HTTPS_PORT:-3001}/")
-[ "$code" = 401 ]
+if [ -n "${PASSWORD:-}" ]; then
+    [ "$code" = 401 ]
+else
+    case "$code" in
+        2??|30?) ;;
+        *) exit 1 ;;
+    esac
+fi
