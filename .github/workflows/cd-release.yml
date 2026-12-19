@@ -2,22 +2,28 @@ name: Release Container Images
 
 on:
   push:
-    branches: [ "main" ]
-    # CRITICAL: Dependabot/pinact commits to .github/workflows/* do NOT trigger image rebuilds!
+    branches: [main]
     paths:
       - 'build-lock.json'
       - 'kasmvnc/**'
       - 'novnc/**'
+      - '.github/ci/**'
+      - '.github/SCOOTER_GPG_FPR'
+      - '.trivyignore'
+      - 'scripts/sync-beyondcompare-certs.sh'
+  schedule:
+    # Reconcile a missed or partial release, including after a superseded run.
+    - cron: '41 03 * * *'
   workflow_dispatch:
     inputs:
       force_publish_all:
-        description: 'Force rebuild & publish both variants even if GHCR already matches build-lock.json'
+        description: 'Re-stage and promote both variants even if deployed inputs match'
         required: false
         default: false
         type: boolean
 
 concurrency:
-  group: release-main
+  group: beyondcompare-ghcr
   cancel-in-progress: false
 
 permissions: {}
@@ -27,125 +33,17 @@ jobs:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/_reusable-verify.yml
     with:
-      force_full_build: true
+      release_preflight_only: true
     permissions:
       contents: read
       security-events: write
 
-  plan:
-    name: Check Independent Registry Variant State
-    needs: [verify]
-    if: github.ref == 'refs/heads/main' && needs.verify.outputs.bootstrapped == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    outputs:
-      publish_kasmvnc: ${{ steps.diff.outputs.publish_kasmvnc }}
-      publish_novnc: ${{ steps.diff.outputs.publish_novnc }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Log in to GHCR for manifest inspection
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Check :kasmvnc and :novnc independently against lockfile & Dockerfile diff
-        id: diff
-        env:
-          GH_OWNER: ${{ github.repository_owner }}
-          EVENT_NAME: ${{ github.event_name }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_AFTER: ${{ github.event.after }}
-          FORCE_ALL: ${{ inputs.force_publish_all && 'true' || 'false' }}
-          BC_VER: ${{ needs.verify.outputs.bc_version }}
-          KASM_BASE: ${{ needs.verify.outputs.kasm_base_digest }}
-          NOVNC_BASE: ${{ needs.verify.outputs.novnc_base_digest }}
-        run: |
-          set -euo pipefail
-          OWNER_LC=$(printf '%s' "$GH_OWNER" | tr '[:upper:]' '[:lower:]')
-          GHCR_REPO="ghcr.io/${OWNER_LC}/beyondcompare"
-
-          inspect_variant() {
-            local image_ref="$1"
-            local err_file
-            err_file=$(mktemp)
-            local inspect_json=""
-            if inspect_json=$(skopeo inspect "docker://${image_ref}" 2>"$err_file"); then
-              rm -f "$err_file"
-              local ver base_dig
-              ver=$(printf '%s' "$inspect_json" | jq -r '.Labels["org.opencontainers.image.version"] // "unknown"' | tr -d '[:space:]')
-              base_dig=$(printf '%s' "$inspect_json" | jq -r '.Labels["org.opencontainers.image.base.digest"] // "unknown"' | tr -d '[:space:]')
-              printf 'OK|%s|%s\n' "$ver" "$base_dig"
-            else
-              local err_msg
-              err_msg=$(cat "$err_file")
-              rm -f "$err_file"
-              if grep -Eqi 'manifest unknown|name unknown|not found|404' <<<"$err_msg"; then
-                printf 'MISSING|none|none\n'
-              else
-                echo "::error::Registry probe failed for '${image_ref}': ${err_msg}" >&2
-                exit 1
-              fi
-            fi
-          }
-
-          IFS='|' read -r KASM_STATE KASM_VER KASM_DIG <<<"$(inspect_variant "${GHCR_REPO}:kasmvnc")"
-          IFS='|' read -r NOVNC_STATE NOVNC_VER NOVNC_DIG <<<"$(inspect_variant "${GHCR_REPO}:novnc")"
-
-          CHANGED_FILES=""
-          if [ "$EVENT_NAME" = "push" ]; then
-            DIFF_BASE="$PUSH_BEFORE"
-            if [[ "$PUSH_BEFORE" =~ ^0{40}$ ]]; then
-              # A newly created branch has no previous commit.
-              DIFF_BASE=$(git hash-object -w -t tree --stdin </dev/null)
-            fi
-
-            # Treat cross-variant renames as a deletion and an addition.
-            if ! CHANGED_FILES=$(git diff --name-only --no-renames "$DIFF_BASE" "$PUSH_AFTER" --); then
-              echo "::error::Could not compare push commits ${PUSH_BEFORE} and ${PUSH_AFTER}; stopping release planning." >&2
-              exit 1
-            fi
-          fi
-
-          PUB_KASM="false"
-          PUB_NOVNC="false"
-
-          if [ "$FORCE_ALL" = "true" ] || [ "$KASM_STATE" = "MISSING" ] || [ "$KASM_VER" != "$BC_VER" ] || [ "$KASM_DIG" != "$KASM_BASE" ] || grep -q '^kasmvnc/' <<<"$CHANGED_FILES"; then
-            PUB_KASM="true"
-          fi
-
-          if [ "$FORCE_ALL" = "true" ] || [ "$NOVNC_STATE" = "MISSING" ] || [ "$NOVNC_VER" != "$BC_VER" ] || [ "$NOVNC_DIG" != "$NOVNC_BASE" ] || grep -q '^novnc/' <<<"$CHANGED_FILES"; then
-            PUB_NOVNC="true"
-          fi
-
-          echo "KasmVNC state=${KASM_STATE} ver=${KASM_VER} -> publish=${PUB_KASM}"
-          echo "noVNC   state=${NOVNC_STATE} ver=${NOVNC_VER} -> publish=${PUB_NOVNC}"
-
-          echo "publish_kasmvnc=${PUB_KASM}" >> "$GITHUB_OUTPUT"
-          echo "publish_novnc=${PUB_NOVNC}" >> "$GITHUB_OUTPUT"
-
   publish:
-    needs: [verify, plan]
-    if: needs.plan.outputs.publish_kasmvnc == 'true' || needs.plan.outputs.publish_novnc == 'true'
+    needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.outputs.bootstrapped == 'true'
     uses: ./.github/workflows/_reusable-publish.yml
     with:
-      publish_kasmvnc: ${{ needs.plan.outputs.publish_kasmvnc == 'true' }}
-      publish_novnc: ${{ needs.plan.outputs.publish_novnc == 'true' }}
-      bc_version: ${{ needs.verify.outputs.bc_version }}
-      bc_deb_sha256: ${{ needs.verify.outputs.bc_deb_sha256 }}
-      kasm_base_ref: ${{ needs.verify.outputs.kasm_base_ref }}
-      kasm_base_digest: ${{ needs.verify.outputs.kasm_base_digest }}
-      novnc_base_ref: ${{ needs.verify.outputs.novnc_base_ref }}
-      novnc_base_digest: ${{ needs.verify.outputs.novnc_base_digest }}
-    secrets: inherit
+      force_publish_all: ${{ inputs.force_publish_all == true }}
     permissions:
       contents: read
       packages: write

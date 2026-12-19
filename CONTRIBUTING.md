@@ -39,14 +39,14 @@ Every Pull Request targeting `main` is governed by the **`main-branch-release-ga
 1. **Read-Only `development` Verification (`ci-pr-verify.yml` -> `_reusable-verify.yml`):**
    * Runs automatically on every `pull_request` and `merge_group` with **zero registry write credentials**.
    * **Fast Path (~10s):** PRs touching only documentation, issue/PR templates, or `templates/*.xml` validate XML well-formedness (`xmllint`), template security assertions, `build-lock.json` schema, and Trivy IaC rules without building Docker images.
-   * **Full Build Path:** PRs touching `build-lock.json`, `kasmvnc/**`, `novnc/**`, `.trivyignore`, [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), or the verification and release workflows build both variants locally (`push: false`, `load: true`), verify Scooter Software's GPG key fingerprint + `.deb` SHA-256, run post-build smoke tests, and scan both images with **Aqua Trivy** (`vuln,secret` at `CRITICAL,HIGH`).
-   * Must pass the required status check **`gate / Build verification`**.
+   * **Full Build Path:** PRs touching `build-lock.json`, `kasmvnc/**`, `novnc/**`, `.trivyignore`, [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), or shared CI/build scripts and verification/release workflows build both variants locally (`push: false`, `load: true`), verify Scooter Software's GPG key fingerprint + `.deb` SHA-256, run post-build smoke tests, and scan both images with **Aqua Trivy** (PR reports are informational; releases separately gate fixable high/critical vulnerabilities and secrets).
+   * Must pass the required status check **`PR verification gate`**.
 2. **Code Owner Review & Squash Merge (`CODEOWNERS`):**
    * Linear history is enforced (`Squash and merge`).
    * Changes touching `/.github/`, `/kasmvnc/Dockerfile`, or `/novnc/Dockerfile` require maintainer review via `.github/CODEOWNERS`.
 3. **Post-Merge `release` Publishing (`cd-release.yml` -> `_reusable-publish.yml`):**
-   * Merging workflow, template, or documentation PRs **does not** rebuild or push container images.
-   * Only commits on `main` modifying `build-lock.json`, `kasmvnc/**`, or `novnc/**` enter the protected `release` environment to push and sign images (GitHub SLSA Build Provenance + Sigstore Cosign OIDC).
+   * Workflow-only, template-only, and documentation-only changes do not directly trigger the push workflow. Daily reconciliation may publish when the deployed build inputs have changed.
+   * Build-input changes, manual dispatch and scheduled reconciliation can enter the protected `release` environment. Release checks are run against the exact staged OCI digest before promotion.
 
 ---
 
@@ -77,7 +77,7 @@ All contributions must preserve the following invariants enforced by CI:
 
 ## 🧪 Local Pre-Flight Checks Before Opening a PR
 
-Run the relevant checks locally from the repository root so `gate / Build verification` passes on the first push:
+Run the relevant checks locally from the repository root so `PR verification gate` passes on the first push:
 
 ```bash
 # 1. Validate Unraid XML templates & security invariants
@@ -85,22 +85,24 @@ xmllint --noout templates/*.xml
 ! grep -q 'Target="3000"' templates/*.xml
 ! grep -Eq 'Target="/storage"[^>]*Mode="rw"' templates/*.xml
 
-# 2. Validate build-lock.json top-level keys & the one-line GPG fingerprint
-jq -e 'keys == ["bcompare", "bootstrapped", "updated_at", "variants"]' build-lock.json
-python3 -c 'import re, sys; from pathlib import Path; sys.exit(0 if re.fullmatch(rb"[0-9A-F]{40}\n?", Path(".github/SCOOTER_GPG_FPR").read_bytes()) else "Invalid .github/SCOOTER_GPG_FPR")'
+# 2. Validate the lock, fingerprint, and regression tests
+python3 .github/ci/lockfile.py validate
+python3 -m unittest discover -s tests -v
+shellcheck -x --severity=warning scripts/*.sh .github/ci/*.sh
 
 # 3. Run Trivy IaC / Dockerfile misconfiguration scan (if Trivy is installed)
 trivy config --ignorefile .trivyignore --severity CRITICAL,HIGH,MEDIUM --exit-code 1 .
 
 # 4. Verify GitHub Actions SHA pinning & version comments (if editing workflows)
-pinact run --verify --config .pinact.yaml
+python3 .github/ci/check-workflows.py  # requires PyYAML
+actionlint
 
 # 5. Build & smoke-test container variants locally (if editing Dockerfiles or the fingerprint)
-docker build --build-arg SCOOTER_GPG_FPR=$(cat .github/SCOOTER_GPG_FPR) -t local/beyondcompare:kasmvnc ./kasmvnc
+docker build --build-arg SCOOTER_GPG_FPR="$(cat .github/SCOOTER_GPG_FPR)" -t local/beyondcompare:kasmvnc ./kasmvnc
 docker run --rm --entrypoint /bin/bash local/beyondcompare:kasmvnc -ec \
   'test -x /usr/bin/bcompare && test -x /defaults/autostart && test -x /custom-cont-init.d/10-disable-http.sh'
 
-docker build --build-arg SCOOTER_GPG_FPR=$(cat .github/SCOOTER_GPG_FPR) -t local/beyondcompare:novnc ./novnc
+docker build --build-arg SCOOTER_GPG_FPR="$(cat .github/SCOOTER_GPG_FPR)" -t local/beyondcompare:novnc ./novnc
 docker run --rm --entrypoint /bin/sh local/beyondcompare:novnc -ec \
   'test -x /usr/bin/bcompare && test -x /startapp.sh && [ "$SECURE_CONNECTION" = "1" ] && [ "$VNC_LOCALHOST_ONLY" = "1" ]'
 ```

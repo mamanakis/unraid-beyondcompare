@@ -54,22 +54,22 @@ Security updates are applied continuously to the `main` branch and published to 
 
 Consumers deploying this repository can rely on and independently verify the following controls:
 
-1. **HTTPS-Only Container Listeners:** Plain HTTP (`3000` on KasmVNC; unencrypted `5800` and external raw VNC `5900` on noVNC) is disabled inside the built images.
+1. **HTTPS-Only Container Listeners:** Plain HTTP (`3000` on KasmVNC; unencrypted `5800` and external raw VNC `5900` on noVNC) is checked with both images booted under their supported defaults. The Unraid templates and Docker examples must supply the variant password and retain the secure networking settings. Do not expose test staging tags or override the TLS and loopback controls.
 2. **Cryptographically Locked Inputs:**
    * **Scooter Software APT Signing Key Fingerprint:** Pinned in the code-owner-protected [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR). The downloaded key is verified against that fingerprint before export to the APT keyring scoped by `Signed-By` (`/etc/apt/keyrings/scootersoftware.gpg`).
-   * **Package & Base Integrity:** Exact `bcompare` version, `.deb` SHA-256 checksum, and upstream base-image `@sha256` digests are locked in `build-lock.json` and asserted inside `Dockerfile` builds + post-build `dpkg-query` smoke tests prior to publishing.
+   * **Package & Base Integrity:** Exact `bcompare` version, `.deb` SHA-256 checksum, and upstream base-image `@sha256` digests are locked in `build-lock.json`. The package must match the lock before installation; the release smoke test checks the installed version and exercises the actual staged digest.
 3. **Hardened CI/CD & 7-Day Dependency Cooldown:**
    * GitHub Actions are pinned to full 40-character commit SHAs via `pinact` (`.pinact.yaml` `min_age: 7`) and updated weekly by Dependabot with a **7-day supply-chain cooldown** (`cooldown: default-days: 7`) while verified CVE advisories bypass cooldown immediately.
-   * Pull requests execute strictly in a read-only `development` environment; publishing is gated behind the `main` branch ruleset and isolated inside the `release` environment.
+   * PR verification uses no registry write credentials and is enforced through the aggregate `PR verification gate`. Publishing is restricted to the protected `main` branch and the `release` environment. Production promotion is blocked on detected secrets or fixable high/critical vulnerabilities.
 4. **Verifying Published Container Signatures & SLSA Provenance:**
-   Every image published from `main` is attested via GitHub Artifact Attestations (SLSA Build Provenance) and signed keylessly via Sigstore Cosign OIDC:
+   Rolling tags are moved only after the staged digest has been tested and required verification has passed. GitHub provenance and Cosign are required by default; private source repositories without Enterprise Cloud must explicitly disable GitHub attestations and keep Cosign enabled. Docker Hub, when configured, stores the same digest with its own verified Cosign signature. Verify by digest:
    ```bash
    # Verify GitHub SLSA Build Provenance (replace <owner> with your GitHub username)
-   gh attestation verify oci://ghcr.io/<owner>/beyondcompare:latest --owner <owner>
+   gh attestation verify oci://ghcr.io/<owner>/beyondcompare@sha256:<digest> --repo <owner>/unraid-beyondcompare
 
    # Verify Sigstore Cosign OIDC Signature (if ENABLE_KEYLESS_COSIGN != false)
    cosign verify \
      --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
      --certificate-identity-regexp "^https://github.com/<owner>/unraid-beyondcompare/\.github/workflows/_reusable-publish\.yml@refs/heads/main$" \
-     ghcr.io/<owner>/beyondcompare:latest
+     ghcr.io/<owner>/beyondcompare@sha256:<digest>
    ```

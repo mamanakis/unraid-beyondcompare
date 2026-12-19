@@ -21,21 +21,24 @@ permissions: {}
 jobs:
   pin:
     name: Auto-Pin Workflow SHAs via PR
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
       pull-requests: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
       - name: Pin GitHub Actions and verify reverse-lookup version comments
         uses: suzuki-shunsuke/pinact-action@b1a1f46bb10f2908950d95f626ca8cc109e2cf7d # v3.1.0
         with:
-          github_token: ${{ secrets.AUTOMERGE_PAT || secrets.GITHUB_TOKEN }}
+          github_token: ${{ github.token }}
           skip_push: "true"
+          fix: "true"
           verify: "true"
           update: ${{ inputs.update && 'true' || 'false' }}
           config: ".pinact.yaml"

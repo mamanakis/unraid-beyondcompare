@@ -2,12 +2,12 @@ name: PR Verification
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
   merge_group:
-    branches: [ "main" ]
+    branches: [main]
 
 concurrency:
-  group: ({{ github.workflow }}-){{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions: {}
@@ -18,3 +18,20 @@ jobs:
     permissions:
       contents: read
       security-events: write
+
+  required:
+    name: PR verification gate
+    if: ${{ always() }}
+    needs: [gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERIFIED: ${{ needs.gate.outputs.completed }}
+      GATE_RESULT: ${{ needs.gate.result }}
+    steps:
+      - name: Require successful lint and build verification
+        run: |
+          if [[ $GATE_RESULT != success || $VERIFIED != true ]]; then
+            printf '::error::Required verification did not pass (result: %s).\n' "$GATE_RESULT"
+            exit 1
+          fi

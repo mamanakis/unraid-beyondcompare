@@ -14,9 +14,10 @@ RUN set -eux && \
         echo 'ERROR: SCOOTER_GPG_FPR is required. Build from the repository root with --build-arg SCOOTER_GPG_FPR=$(cat .github/SCOOTER_GPG_FPR)' >&2; \
         exit 1; \
     fi && \
-    apt-get update && \
+    apt-get -o APT::Update::Error-Mode=any update && \
     apt-get install -y --no-install-recommends \
         ca-certificates \
+        curl \
         gnupg \
         wget && \
     GNUPGHOME="$(mktemp -d)" && \
@@ -45,21 +46,30 @@ RUN set -eux && \
 
 ARG BC_VERSION=""
 ARG BC_DEB_SHA256=""
-RUN set -eux && \
-    apt-get update && \
-    mv /var/log /var/log.bak && mkdir /var/log && \
+RUN set -eu; \
+    if [ -n "$BC_VERSION" ] || [ -n "$BC_DEB_SHA256" ]; then \
+        [ -n "$BC_VERSION" ] && [ "${#BC_DEB_SHA256}" -eq 64 ] || { echo 'Pass both BC_VERSION and a 64-character BC_DEB_SHA256.' >&2; exit 1; }; \
+        case "$BC_DEB_SHA256" in *[!0-9a-f]*) echo 'BC_DEB_SHA256 must be lowercase hexadecimal.' >&2; exit 1 ;; esac; \
+    fi; \
+    apt-get -o APT::Update::Error-Mode=any update; \
+    test ! -e /var/log.bak && test ! -L /var/log.bak || { echo "Unexpected /var/log.bak in base image." >&2; exit 1; }; \
+    mv /var/log /var/log.bak; mkdir /var/log; \
+    touch /etc/default/bcompare; \
     if [ -n "$BC_VERSION" ]; then \
-        apt-get install -y --download-only --no-install-recommends "bcompare=${BC_VERSION}"; \
-        DEB_FILE="$(ls /var/cache/apt/archives/bcompare_*.deb)"; \
-        if [ -n "$BC_DEB_SHA256" ]; then \
-            echo "${BC_DEB_SHA256}  ${DEB_FILE}" | sha256sum -c -; \
-        fi; \
-        apt-get install -y --no-install-recommends "$DEB_FILE"; \
+        work="$(mktemp -d)"; \
+        trap 'rm -rf -- "$work"' EXIT; \
+        cd "$work"; \
+        apt-get download "bcompare=${BC_VERSION}" || exit 1; \
+        set -- ./bcompare_*.deb; \
+        [ "$#" -eq 1 ] && [ -f "$1" ] || { echo 'Expected exactly one bcompare archive.' >&2; exit 1; }; \
+        printf '%s  %s\n' "$BC_DEB_SHA256" "$1" | sha256sum -c - || exit 1; \
+        apt-get install -y --no-install-recommends "$1" || exit 1; \
+        cd /; \
     else \
-        apt-get install -y --no-install-recommends bcompare; \
-    fi && \
-    rm -rf /var/log && mv /var/log.bak /var/log && \
-    apt-get clean && \
+        apt-get install -y --no-install-recommends bcompare || exit 1; \
+    fi; \
+    rm -rf /var/log; mv /var/log.bak /var/log; \
+    apt-get clean; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /tmp/* /var/tmp/*
 
 RUN printf '#!/bin/sh\nexport HOME=/config\nmkdir -p /config/.config/bcompare5\nexec /usr/bin/bcompare\n' > /startapp.sh && \
@@ -68,4 +78,4 @@ RUN printf '#!/bin/sh\nexport HOME=/config\nmkdir -p /config/.config/bcompare5\n
 EXPOSE 5800
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${WEB_LISTENING_PORT:-5800}"]
+    CMD ["/bin/sh", "-c", "[ -n \"${VNC_PASSWORD:-}\" ] && curl -kfsS --max-time 3 -o /dev/null https://127.0.0.1:${WEB_LISTENING_PORT:-5800}/"]

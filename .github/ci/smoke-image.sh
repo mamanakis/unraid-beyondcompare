@@ -1,0 +1,98 @@
+#!/bin/bash
+# Boot an isolated image with disposable AppData, not the production container.
+set -euo pipefail
+image=${1:?image reference}
+variant=${2:?variant}
+version=${3:?expected package version}
+rotate=${4:-false}
+case "$variant" in
+    kasmvnc) web=3001; closed=3000 ;;
+    novnc) web=5800; closed=5900 ;;
+    *) exit 2 ;;
+esac
+scratch=$(mktemp -d)
+cid=''
+cleanup() {
+    local status=$?
+    trap - EXIT
+    if [[ -n $cid ]]; then
+        if (( status != 0 )); then docker logs --tail 120 "$cid" >&2 || true; fi
+        docker rm -f "$cid" >/dev/null || true
+    fi
+    if ! rm -rf -- "$scratch"; then sudo rm -rf -- "$scratch" || true; fi
+    exit "$status"
+}
+trap cleanup EXIT
+mkdir "$scratch/appdata"
+name="bc-smoke-$(openssl rand -hex 8)"
+password=$(openssl rand -hex 4)
+if [[ $variant == kasmvnc ]]; then
+    env_args=(-e CUSTOM_USER=smoke -e "PASSWORD=$password" -e PUID=1000 -e PGID=1000)
+else
+    env_args=(-e "VNC_PASSWORD=$password" -e USER_ID=1000 -e GROUP_ID=1000)
+fi
+cid=$(docker run -d --name "$name" --shm-size 1g --platform linux/amd64 \
+    -p "127.0.0.1::$web" --mount "type=bind,src=$scratch/appdata,dst=/config" \
+    "${env_args[@]}" "$image")
+address=$(docker port "$cid" "$web/tcp")
+[[ $address =~ ^127\.0\.0\.1:[0-9]+$ ]]
+url="https://$address/"
+ready=false
+for _ in {1..40}; do
+    if [[ $(docker inspect --format '{{.State.Health.Status}}' "$cid") == healthy ]]; then
+        ready=true; break
+    fi
+    sleep 3
+done
+[[ $ready == true ]] || { echo "$variant failed to become healthy" >&2; exit 1; }
+installed=$(docker exec "$cid" dpkg-query -W -f='${Version}' bcompare)
+[[ $installed == "$version" ]]
+docker exec "$cid" test -x /usr/bin/bcompare
+ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$cid")
+python3 - "$ip" "$web" "$closed" <<'PY'
+import socket, sys
+host, expected, forbidden = sys.argv[1:]
+with socket.create_connection((host, int(expected)), timeout=3):
+    pass
+try:
+    with socket.create_connection((host, int(forbidden)), timeout=3):
+        raise SystemExit(f'unexpected reachable listener on {forbidden}')
+except (ConnectionRefusedError, TimeoutError):
+    pass
+PY
+if [[ $variant == kasmvnc ]]; then
+    unauthorized=$(curl -ksS --max-time 5 -o /dev/null -w '%{http_code}' "$url")
+    invalid=$(curl -ksS --max-time 5 --user 'smoke:incorrect-password' -o /dev/null -w '%{http_code}' "$url")
+    authorized=$(curl -ksS --max-time 5 --user "smoke:$password" -o /dev/null -w '%{http_code}' "$url")
+    [[ $unauthorized == 401 && $invalid == 401 && $authorized =~ ^2[0-9]{2}$ ]]
+else
+    curl -kfsS --max-time 5 -o /dev/null "$url"
+    python3 .github/ci/vnc-auth-check.py "$cid"
+fi
+# NGINX may respond 400 to plain HTTP on its TLS port. It must not serve the application.
+plain=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://$address/" 2>/dev/null || true)
+[[ -z $plain || $plain == 000 || $plain == 400 || $plain == 426 ]]
+
+if [[ $rotate == true ]]; then
+    mkdir "$scratch/source"
+    for generation in 1 2; do
+        openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+            -keyout "$scratch/source/privkey.pem" -out "$scratch/source/fullchain.pem" >/dev/null 2>&1
+        params=("KASM_APPDATA=$scratch/disabled-kasm" "NOVNC_APPDATA=$scratch/disabled-novnc")
+        if [[ $variant == kasmvnc ]]; then
+            params=("KASM_APPDATA=$scratch/appdata" "KASM_CONTAINER=$name" KASM_UID=1000 KASM_GID=1000 "NOVNC_APPDATA=$scratch/disabled-novnc")
+        else
+            params=("KASM_APPDATA=$scratch/disabled-kasm" "NOVNC_APPDATA=$scratch/appdata" "NOVNC_CONTAINER=$name" NOVNC_UID=1000 NOVNC_GID=1000)
+        fi
+        # The real host sync utility operates only on the named disposable container and AppData.
+        sudo env "${params[@]}" TLS_HOSTNAME=localhost TLS_MIN_VALIDITY=60 \
+            "LE_LIVE_DIR=$scratch/source" "TLS_CA_FILE=$scratch/source/fullchain.pem" \
+            "TLS_LOCK_DIR=$scratch/lock" UNRAID_NOTIFY=/nonexistent \
+            bash scripts/sync-beyondcompare-certs.sh
+        # Verify the updated certificate and chain independently over the published HTTPS socket.
+        # Kasm returns 401 without credentials, so do not use curl --fail here.
+        curl -sS --max-time 5 --cacert "$scratch/source/fullchain.pem" -o /dev/null "$url"
+        printf 'TLS generation %s verified over HTTPS for %s\n' "$generation" "$variant"
+    done
+fi
