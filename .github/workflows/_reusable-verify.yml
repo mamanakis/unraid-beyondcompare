@@ -107,9 +107,8 @@ jobs:
             SEEN_CONFIG_PATHS["$CFG_DEF"]="$xml"
           done
 
-          # Validate build-lock.json & YAML configs
+          # Validate build-lock.json
           jq -e '
-            .scooter_gpg_fingerprint == "8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2" and
             ((.bootstrapped == false) or (
               (.bcompare.version | length > 0) and
               (.bcompare.deb_sha256 | test("^[0-9a-f]{64}$")) and
@@ -119,7 +118,12 @@ jobs:
           ' build-lock.json >/dev/null
 
           python3 -c '
-          import sys, yaml
+          import re, sys, yaml
+          from pathlib import Path
+
+          if not re.fullmatch(rb"[0-9A-F]{40}\n?", Path(".github/SCOOTER_GPG_FPR").read_bytes()):
+              sys.exit("::error file=.github/SCOOTER_GPG_FPR::Expected exactly one line of 40 uppercase hex characters.")
+
           for path in [".pinact.yaml", ".github/dependabot.yml"]:
               with open(path, "r", encoding="utf-8") as fh:
                   yaml.safe_load(fh)
@@ -224,7 +228,7 @@ jobs:
           if [ "$FORCE_FULL" != "true" ] && [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
             CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" 2>/dev/null || echo "build-lock.json")
-            if ! grep -Eq '^(build-lock\.json|kasmvnc/|novnc/|\.trivyignore|\.github/workflows/(_reusable-verify|_reusable-publish|ci-pr-verify|cd-release)\.yml$)' <<<"$CHANGED"; then
+            if ! grep -Eq '^(build-lock\.json|kasmvnc/|novnc/|\.trivyignore|\.github/SCOOTER_GPG_FPR$|\.github/workflows/(_reusable-verify|_reusable-publish|ci-pr-verify|cd-release)\.yml$)' <<<"$CHANGED"; then
               RUN_DOCKER="false"
               echo "PR modifies docs, templates, or non-build workflows only; static lint & Trivy IaC checks passed."
             fi
@@ -241,7 +245,7 @@ jobs:
         run: |
           set -euo pipefail
           BOOTSTRAPPED=$(jq -r '.bootstrapped' build-lock.json)
-          GPG_FPR=$(jq -r '.scooter_gpg_fingerprint' build-lock.json)
+          GPG_FPR=$(cat .github/SCOOTER_GPG_FPR)
           KASM_IMG=$(jq -r '.variants.kasmvnc.base_image' build-lock.json)
           NOVNC_IMG=$(jq -r '.variants.novnc.base_image' build-lock.json)
 

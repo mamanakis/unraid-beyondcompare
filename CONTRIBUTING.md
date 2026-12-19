@@ -39,7 +39,7 @@ Every Pull Request targeting `main` is governed by the **`main-branch-release-ga
 1. **Read-Only `development` Verification (`ci-pr-verify.yml` -> `_reusable-verify.yml`):**
    * Runs automatically on every `pull_request` and `merge_group` with **zero registry write credentials**.
    * **Fast Path (~10s):** PRs touching only documentation, issue/PR templates, or `templates/*.xml` validate XML well-formedness (`xmllint`), template security assertions, `build-lock.json` schema, and Trivy IaC rules without building Docker images.
-   * **Full Build Path:** PRs touching `build-lock.json`, `kasmvnc/**`, `novnc/**`, `.trivyignore`, or `.github/workflows/**` build both variants locally (`push: false`, `load: true`), verify Scooter Software's GPG key fingerprint + `.deb` SHA-256, run post-build smoke tests, and scan both images with **Aqua Trivy** (`vuln,secret` at `CRITICAL,HIGH`).
+   * **Full Build Path:** PRs touching `build-lock.json`, `kasmvnc/**`, `novnc/**`, `.trivyignore`, [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), or the verification and release workflows build both variants locally (`push: false`, `load: true`), verify Scooter Software's GPG key fingerprint + `.deb` SHA-256, run post-build smoke tests, and scan both images with **Aqua Trivy** (`vuln,secret` at `CRITICAL,HIGH`).
    * Must pass the required status check **`gate / Build verification`**.
 2. **Code Owner Review & Squash Merge (`CODEOWNERS`):**
    * Linear history is enforced (`Squash and merge`).
@@ -66,7 +66,7 @@ All contributions must preserve the following invariants enforced by CI:
    * Authentication variables (`PASSWORD` on KasmVNC; `VNC_PASSWORD` on noVNC) must remain `Required="true"` and `Mask="true"`.
    * Keep `/config` defaults isolated per variant (`/mnt/user/appdata/beyondcompare-kasmvnc` vs. `/mnt/user/appdata/beyondcompare-novnc`).
 4. **Cryptographic Build Pinning & Variant Footprint:**
-   * Maintain `Signed-By` APT keyring scoping and explicit verification of Scooter Software's 40-character GPG fingerprint (`8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2`) plus `.deb` SHA-256 verification.
+   * Maintain `Signed-By` APT keyring scoping and explicit verification of Scooter Software's 40-character GPG fingerprint from [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR) plus `.deb` SHA-256 verification.
    * Use `--no-install-recommends`, purge build-only tools where appropriate, clean `/var/lib/apt/lists/*`, and avoid adding heavy dependencies to `novnc/Dockerfile` (~300 MB target).
 5. **Hardened GitHub Actions Workflows (`.github/workflows/*.yml`):**
    * **Zero Script Injection:** Never interpolate `${{ ... }}` directly inside `run:` blocks—bind all GitHub contexts, inputs, and step outputs through `env:` variables first.
@@ -85,8 +85,9 @@ xmllint --noout templates/*.xml
 ! grep -q 'Target="3000"' templates/*.xml
 ! grep -Eq 'Target="/storage"[^>]*Mode="rw"' templates/*.xml
 
-# 2. Validate build-lock.json structure & pinned GPG fingerprint
-jq -e '.scooter_gpg_fingerprint == "8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2"' build-lock.json
+# 2. Validate build-lock.json top-level keys & the one-line GPG fingerprint
+jq -e 'keys == ["bcompare", "bootstrapped", "updated_at", "variants"]' build-lock.json
+python3 -c 'import re, sys; from pathlib import Path; sys.exit(0 if re.fullmatch(rb"[0-9A-F]{40}\n?", Path(".github/SCOOTER_GPG_FPR").read_bytes()) else "Invalid .github/SCOOTER_GPG_FPR")'
 
 # 3. Run Trivy IaC / Dockerfile misconfiguration scan (if Trivy is installed)
 trivy config --ignorefile .trivyignore --severity CRITICAL,HIGH,MEDIUM --exit-code 1 .
@@ -94,12 +95,12 @@ trivy config --ignorefile .trivyignore --severity CRITICAL,HIGH,MEDIUM --exit-co
 # 4. Verify GitHub Actions SHA pinning & version comments (if editing workflows)
 pinact run --verify --config .pinact.yaml
 
-# 5. Build & smoke-test container variants locally (if editing Dockerfiles)
-docker build -t local/beyondcompare:kasmvnc ./kasmvnc
+# 5. Build & smoke-test container variants locally (if editing Dockerfiles or the fingerprint)
+docker build --build-arg SCOOTER_GPG_FPR=$(cat .github/SCOOTER_GPG_FPR) -t local/beyondcompare:kasmvnc ./kasmvnc
 docker run --rm --entrypoint /bin/bash local/beyondcompare:kasmvnc -ec \
   'test -x /usr/bin/bcompare && test -x /defaults/autostart && test -x /custom-cont-init.d/10-disable-http.sh'
 
-docker build -t local/beyondcompare:novnc ./novnc
+docker build --build-arg SCOOTER_GPG_FPR=$(cat .github/SCOOTER_GPG_FPR) -t local/beyondcompare:novnc ./novnc
 docker run --rm --entrypoint /bin/sh local/beyondcompare:novnc -ec \
   'test -x /usr/bin/bcompare && test -x /startapp.sh && [ "$SECURE_CONNECTION" = "1" ] && [ "$VNC_LOCALHOST_ONLY" = "1" ]'
 ```
