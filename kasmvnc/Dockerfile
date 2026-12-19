@@ -2,10 +2,14 @@ ARG BASE_IMAGE=ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble
 FROM ${BASE_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG SCOOTER_GPG_FPR="8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2"
+ARG SCOOTER_GPG_FPR=""
 ENV TITLE="Beyond Compare 5"
 
 RUN set -eux && \
+    if [ -z "${SCOOTER_GPG_FPR:-}" ]; then \
+        echo 'ERROR: SCOOTER_GPG_FPR is required. Build from the repository root with --build-arg SCOOTER_GPG_FPR=$(cat .github/SCOOTER_GPG_FPR)' >&2; \
+        exit 1; \
+    fi && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
         ca-certificates \
