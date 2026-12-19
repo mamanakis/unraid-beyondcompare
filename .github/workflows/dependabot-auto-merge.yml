@@ -30,15 +30,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          PR_JSON=$(gh pr list --repo "$GH_REPO" --head "$HEAD_BRANCH" --state open --json number,url,author,headRefOid --jq '.[0] // empty')
+          PR_JSON=$(gh pr list --repo "$GH_REPO" --head "$HEAD_BRANCH" --state open \
+            --json url,author,headRefOid --jq '.[0] // empty')
           if [ -z "$PR_JSON" ]; then
             echo "No open pull request found for branch '${HEAD_BRANCH}'; skipping."
             exit 0
           fi
 
-          PR_AUTHOR=$(printf '%s' "$PR_JSON" | jq -r '.author.login')
-          PR_URL=$(printf '%s' "$PR_JSON" | jq -r '.url')
-          PR_HEAD_OID=$(printf '%s' "$PR_JSON" | jq -r '.headRefOid')
+          PR_AUTHOR=$(jq -r '.author.login' <<< "$PR_JSON")
+          PR_URL=$(jq -r '.url' <<< "$PR_JSON")
+          PR_HEAD_OID=$(jq -r '.headRefOid' <<< "$PR_JSON")
 
           if [ "$PR_AUTHOR" != "app/dependabot" ] && [ "$PR_AUTHOR" != "dependabot[bot]" ]; then
             echo "PR author is '${PR_AUTHOR}', not Dependabot; skipping."
@@ -46,24 +47,24 @@ jobs:
           fi
 
           if [ "$PR_HEAD_OID" != "$HEAD_SHA" ]; then
-            echo "PR head (${PR_HEAD_OID}) changed since workflow_run SHA (${HEAD_SHA}); waiting for newer PR Verification run."
+            echo "PR head (${PR_HEAD_OID}) changed since workflow_run SHA (${HEAD_SHA}); waiting for a newer PR Verification run."
             exit 0
           fi
 
           if [ "$AUTO_APPROVE" = "true" ]; then
-            echo "DEPENDABOT_AUTO_APPROVE=true; approving ${PR_URL} for commit ${HEAD_SHA}..."
+            echo "DEPENDABOT_AUTO_APPROVE=true; submitting approval for ${PR_URL}..."
             gh pr review --approve "$PR_URL" \
-              || echo "::notice::Review approval skipped (ensure 'Allow GitHub Actions to create and approve pull requests' is enabled or AUTOMERGE_PAT is set)."
+              || echo "::notice::Review approval skipped (check repository Actions settings or AUTOMERGE_PAT permissions)."
           else
-            echo "Keeping human CODEOWNERS review gate active for .github/ changes (set repo variable DEPENDABOT_AUTO_APPROVE=true to auto-approve)."
+            echo "Automatic approval is disabled; any required reviews still apply."
           fi
 
-          echo "Enabling GitHub Native Auto-Merge on ${PR_URL} (locked to ruleset & commit ${HEAD_SHA})..."
+          echo "Requesting native auto-merge for ${PR_URL} at verified commit ${HEAD_SHA}..."
           if gh pr merge --auto --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
-            echo "Native auto-merge queued for ${PR_URL} (will merge as soon as ruleset checks/reviews are satisfied)."
+            echo "GitHub accepted the merge request for ${PR_URL}."
           elif gh pr merge --squash --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"; then
-            echo "All ruleset requirements already met; squash-merged ${PR_URL}."
+            echo "GitHub accepted the fallback merge request for ${PR_URL}."
           else
-            echo "::warning::Could not enable auto-merge on ${PR_URL}. Confirm 'Allow auto-merge' is enabled on the repo and AUTOMERGE_PAT has Contents, Pull requests, and Workflows (Read & write) permissions."
+            echo "::warning::Could not merge or enable auto-merge for ${PR_URL}. Check the PR head, repository rules, auto-merge settings, and token permissions."
             exit 1
           fi
