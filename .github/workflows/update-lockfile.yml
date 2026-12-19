@@ -61,7 +61,7 @@ jobs:
 
           EXISTING_PR=$(gh pr list --repo "$GH_REPO" --head "$PR_BRANCH" --base "$BASE_BRANCH" --state open --json url --jq '.[0].url // empty')
           TICK='`'
-          BODY="Updates ${TICK}build-lock.json${TICK} with GPG-verified Beyond Compare ${TICK}${BC_VER}${TICK} (${TICK}.deb${TICK} SHA-256) and upstream base-image digests. Will auto-merge once **Build verification** passes in ${TICK}development${TICK}."
+          BODY="Updates ${TICK}build-lock.json${TICK} with GPG-verified Beyond Compare ${TICK}${BC_VER}${TICK} (${TICK}.deb${TICK} SHA-256) and upstream base-image digests. Will auto-merge once **Build verification** passes in ${TICK}development${TICK} and required reviews are complete."
 
           if [ -n "$EXISTING_PR" ]; then
             PR_URL="$EXISTING_PR"

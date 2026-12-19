@@ -14,7 +14,7 @@ assignees: ""
 A clear and concise description of what is failing (container runtime, WebUI/TLS, file permissions, Unraid XML template, or GitHub Actions workflow).
 
 ## Component Affected
-- [ ] **KasmVNC Container** (`:latest` / `:kasmvnc` — HTTPS port `3001`)
+- [ ] **Selkies Container** (`:latest` / `:selkies` — HTTPS port `3001`)
 - [ ] **noVNC Container** (`:novnc` — HTTPS port `5800`)
 - [ ] **Unraid XML Templates** (`templates/unraid-dockerMan-template*.xml`)
 - [ ] **CI/CD Workflows / Lockfile** (`.github/workflows/*` or `build-lock.json`)

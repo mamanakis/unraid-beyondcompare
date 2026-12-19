@@ -6,7 +6,7 @@ variant=${2:?variant}
 version=${3:?expected package version}
 rotate=${4:-false}
 case "$variant" in
-    kasmvnc) web=3001; closed=3000 ;;
+    selkies) web=3001; closed=8082 ;;
     novnc) web=5800; closed=5900 ;;
     *) exit 2 ;;
 esac
@@ -31,7 +31,13 @@ trap cleanup EXIT
 mkdir "$scratch/appdata"
 name="bc-smoke-$(openssl rand -hex 8)"
 password=$(openssl rand -hex 4)
-if [[ $variant == kasmvnc ]]; then
+if [[ $variant == selkies ]]; then
+    phase='verify Selkies refuses to start without a password'
+    guard_rc=0
+    guard_msg=$(timeout 20 docker run --rm --network none --platform linux/amd64 \
+        -e PASSWORD= "$image" /bin/true 2>&1) || guard_rc=$?
+    [[ $guard_rc == 1 && $guard_msg == *'Set PASSWORD to a strong WebUI password'* ]]
+    phase='start container'
     env_args=(-e CUSTOM_USER=smoke -e "PASSWORD=$password" -e PUID=1000 -e PGID=1000)
 else
     env_args=(-e "VNC_PASSWORD=$password" -e USER_ID=1000 -e GROUP_ID=1000)
@@ -41,6 +47,8 @@ cid=$(docker run -d --name "$name" --shm-size 1g --platform linux/amd64 \
     "${env_args[@]}" "$image")
 address=$(docker port "$cid" "$web/tcp")
 [[ $address =~ ^127\.0\.0\.1:[0-9]+$ ]]
+# EXPOSE metadata can be inherited; only the explicit HTTPS port may be mapped.
+[[ $(docker port "$cid") == "$web/tcp -> $address" ]]
 url="https://$address/"
 phase='wait for HTTPS health'
 ready=false
@@ -56,6 +64,17 @@ installed=$(docker exec "$cid" dpkg-query -W -f='${Version}' bcompare)
 printf '%s: installed bcompare %s (expected %s)\n' "$variant" "$installed" "$version"
 [[ $installed == "$version" ]]
 docker exec "$cid" test -x /usr/bin/bcompare
+if [[ $variant == selkies ]]; then
+    phase='verify Beyond Compare launched as the desktop user'
+    launched=false
+    for _ in {1..15}; do
+        if docker exec "$cid" pgrep -u 1000 -ix bcompare >/dev/null; then
+            launched=true; break
+        fi
+        sleep 2
+    done
+    [[ $launched == true ]]
+fi
 phase='verify container listeners'
 ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$cid")
 python3 - "$ip" "$web" "$closed" <<'PY'
@@ -70,11 +89,11 @@ except (ConnectionRefusedError, TimeoutError):
     pass
 PY
 phase='verify HTTPS and authentication'
-if [[ $variant == kasmvnc ]]; then
+if [[ $variant == selkies ]]; then
     unauthorized=$(curl -ksS --max-time 5 -o /dev/null -w '%{http_code}' "$url")
     invalid=$(curl -ksS --max-time 5 --user 'smoke:incorrect-password' -o /dev/null -w '%{http_code}' "$url")
     authorized=$(curl -ksS --max-time 5 --user "smoke:$password" -o /dev/null -w '%{http_code}' "$url")
-    printf 'KasmVNC HTTPS auth: no_credentials=%s wrong_password=%s correct_password=%s\n' \
+    printf 'Selkies HTTPS auth: no_credentials=%s wrong_password=%s correct_password=%s\n' \
     "$unauthorized" "$invalid" "$authorized"
     [[ $unauthorized == 401 && $invalid == 401 && $authorized =~ ^2[0-9]{2}$ ]]
 else
@@ -106,26 +125,20 @@ esac
 echo 'Plain HTTP check passed.'
 phase='verify TLS certificate rotation'
 
-if [[ $rotate == true ]]; then
+if [[ $rotate == true && $variant == novnc ]]; then
     phase='rotate and verify the serving certificate'
     mkdir "$scratch/source"
     for generation in 1 2; do
         openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
             -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
             -keyout "$scratch/source/privkey.pem" -out "$scratch/source/fullchain.pem" >/dev/null 2>&1
-        params=("KASM_APPDATA=$scratch/disabled-kasm" "NOVNC_APPDATA=$scratch/disabled-novnc")
-        if [[ $variant == kasmvnc ]]; then
-            params=("KASM_APPDATA=$scratch/appdata" "KASM_CONTAINER=$name" KASM_UID=1000 KASM_GID=1000 "NOVNC_APPDATA=$scratch/disabled-novnc")
-        else
-            params=("KASM_APPDATA=$scratch/disabled-kasm" "NOVNC_APPDATA=$scratch/appdata" "NOVNC_CONTAINER=$name" NOVNC_UID=1000 NOVNC_GID=1000)
-        fi
+        params=("NOVNC_APPDATA=$scratch/appdata" "NOVNC_CONTAINER=$name" NOVNC_UID=1000 NOVNC_GID=1000)
         # The real host sync utility operates only on the named disposable container and AppData.
         sudo env "${params[@]}" TLS_HOSTNAME=localhost TLS_MIN_VALIDITY=60 \
             "LE_LIVE_DIR=$scratch/source" "TLS_CA_FILE=$scratch/source/fullchain.pem" \
             "TLS_LOCK_DIR=$scratch/lock" UNRAID_NOTIFY=/nonexistent \
             bash scripts/sync-beyondcompare-certs.sh
         # Verify the updated certificate and chain independently over the published HTTPS socket.
-        # Kasm returns 401 without credentials, so do not use curl --fail here.
         curl -sS --max-time 5 --cacert "$scratch/source/fullchain.pem" -o /dev/null "$url"
         printf 'TLS generation %s verified over HTTPS for %s\n' "$generation" "$variant"
     done

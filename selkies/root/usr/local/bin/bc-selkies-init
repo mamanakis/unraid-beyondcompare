@@ -1,0 +1,15 @@
+#!/bin/sh
+# Refuse missing credentials before the upstream /init can start a WebUI.
+set -eu
+case "${CUSTOM_USER:-}" in
+    ''|*[!A-Za-z0-9_.-]*)
+        echo 'Set CUSTOM_USER to a username containing only letters, digits, periods, underscores, or hyphens.' >&2
+        exit 1 ;;
+esac
+case "${PASSWORD:-}" in
+    ''|abc)
+        echo 'Set PASSWORD to a strong WebUI password before starting Beyond Compare.' >&2
+        exit 1 ;;
+esac
+# Preserve the LSIO s6 service chain and pass through the inherited command.
+exec /init "$@"

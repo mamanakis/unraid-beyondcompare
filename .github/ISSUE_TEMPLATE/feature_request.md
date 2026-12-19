@@ -17,7 +17,7 @@ Describe the Unraid workflow, operational friction, or pipeline limitation you a
 Provide a clear, specific description of what you would like added or changed (e.g., packages, environment variables, Unraid XML `<Config>` fields, Let's Encrypt script options, or GitHub Actions workflow behavior).
 
 ## Target Component(s)
-- [ ] **KasmVNC Container** (`:latest` / `:kasmvnc` — `kasmvnc/Dockerfile`)
+- [ ] **Selkies Container** (`:latest` / `:selkies` — `selkies/Dockerfile`)
 - [ ] **noVNC Container** (`:novnc` — `novnc/Dockerfile`, ~300 MB lightweight variant)
 - [ ] **Both Container Variants** (shared packages, fonts, or startup scripts)
 - [ ] **Unraid XML Templates** (`templates/unraid-dockerMan-template*.xml`)
@@ -25,7 +25,7 @@ Provide a clear, specific description of what you would like added or changed (e
 - [ ] **Unraid Helper Scripts / Documentation** (Let's Encrypt TLS sync script, `README.md`, `SECURITY.md`)
 
 ## Footprint & Security Impact
-- **Estimated Image Size Impact:** `[None / Minimal (<10 MB) / Moderate — note whether this should apply only to :kasmvnc to keep :novnc lightweight]`
+- **Estimated Image Size Impact:** `[None / Minimal (<10 MB) / Moderate — note whether this should apply only to :selkies to keep :novnc lightweight]`
 - **Permissions / Mount / Network Impact:** `[None / Requires opt-in env var or mount — confirm default /storage remains Read-Only and plain HTTP stays disabled]`
 
 ## Alternatives or Workarounds Considered

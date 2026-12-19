@@ -1,4 +1,4 @@
-# Both ghcr.io/linuxserver/baseimage-kasmvnc and jlesage/baseimage-gui use
+# Both ghcr.io/linuxserver/baseimage-selkies and jlesage/baseimage-gui use
 # s6-overlay as PID 1, which MUST start as root to initialize /config ownership
 # and dynamically drop application privileges to PUID/PGID or USER_ID/GROUP_ID
 # (Unraid nobody:users = 99:100) at container startup. Setting a static USER in

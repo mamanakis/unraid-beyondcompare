@@ -1,4 +1,4 @@
-<?xml version="1.0"?>
+<?xml version='1.0' encoding='UTF-8'?>
 <Container version="2">
   <Name>BeyondCompare</Name>
   <Repository>ghcr.io/mamanakis/beyondcompare:latest</Repository>
@@ -6,20 +6,19 @@
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Project>https://www.scootersoftware.com/</Project>
-  <Overview>Beyond Compare 5 in a high-performance HTTPS-only KasmVNC desktop (plain HTTP 3000 is disabled). HOME LAN SECURITY: PASSWORD is required below for LAN defense-in-depth; for custom Let's Encrypt TLS certs, place cert.pem and cert.key in /config/ssl/ or front with an authenticated reverse proxy / VPN. Never port-forward 3001 to the internet. Mount specific shares Read-Only (/storage) rather than /mnt/user/ so appdata stays isolated.</Overview>
+  <Overview>Beyond Compare 5 with a Selkies browser desktop. Publish only HTTPS 3001 in bridge mode. Set a strong WebUI password, use an authenticated HTTPS reverse proxy for managed certificates, and never port-forward the container to the internet. Select specific read-only shares rather than /mnt/user/. Use fresh Selkies AppData; do not reuse the old desktop configuration.</Overview>
   <Category>Tools:Utilities</Category>
   <WebUI>https://[IP]:[PORT:3001]</WebUI>
   <Icon>https://www.scootersoftware.com/images/media_BeyondCompareIcon512x512.png</Icon>
   <ExtraParams>--shm-size=1g</ExtraParams>
-
-  <Config Name="WebUI HTTPS Port" Target="3001" Default="3001" Mode="tcp" Description="KasmVNC HTTPS-only WebUI Port (HTTP 3000 is disabled inside the container)" Type="Port" Display="always" Required="true" Mask="false">3001</Config>
-  <Config Name="WebUI Username" Target="CUSTOM_USER" Default="bcadmin" Mode="" Description="Username for KasmVNC HTTPS Basic Authentication" Type="Variable" Display="always" Required="true" Mask="false">bcadmin</Config>
-  <Config Name="WebUI Password" Target="PASSWORD" Default="" Mode="" Description="Required: Set a strong password to protect KasmVNC HTTPS access on your LAN" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="WebUI HTTPS Port" Target="3001" Default="3001" Mode="tcp" Description="Selkies HTTPS WebUI; do not add an HTTP/backend port or use Publish All Ports" Type="Port" Display="always" Required="true" Mask="false">3001</Config>
+  <Config Name="WebUI Username" Target="CUSTOM_USER" Default="bcadmin" Mode="" Description="Username for Selkies HTTPS Basic Authentication" Type="Variable" Display="always" Required="true" Mask="false">bcadmin</Config>
+  <Config Name="WebUI Password" Target="PASSWORD" Default="" Mode="" Description="Required: Set a strong password for Selkies HTTPS access on your LAN" Type="Variable" Display="always" Required="true" Mask="true"/>
   <Config Name="Primary Compare Share (Read-Only)" Target="/storage" Default="" Mode="ro" Description="Required: Select a specific Unraid share to compare Read-Only (e.g., /mnt/user/media/ — avoid mounting /mnt/user/ root so appdata stays isolated)" Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Secondary Compare Share (Optional, Read-Only)" Target="/storage-2" Default="" Mode="ro" Description="Optional: Select a second Unraid share for side-by-side Read-Only comparison" Type="Path" Display="always" Required="false" Mask="false"/>
   <Config Name="Writable Sync Target (Optional)" Target="/storage-rw" Default="" Mode="rw" Description="Optional: Scope a specific destination share (e.g., /mnt/user/backups/) with Read/Write access when syncing or merging files" Type="Path" Display="always" Required="false" Mask="false"/>
   <Config Name="Remote Shares (Optional)" Target="/remotes" Default="" Mode="ro,slave" Description="Optional: Enter /mnt/remotes/ for Unassigned Devices SMB/NFS shares (Read-Only Slave by default; switch to Read/Write - Slave only if writing)" Type="Path" Display="always" Required="false" Mask="false"/>
-  <Config Name="AppData Config" Target="/config" Default="/mnt/user/appdata/beyondcompare-kasmvnc" Mode="rw" Description="Isolated KasmVNC config, SSL certs (/config/ssl/cert.pem + cert.key), saved sessions, and Beyond Compare 5 license" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/beyondcompare-kasmvnc</Config>
+  <Config Name="AppData Config" Target="/config" Default="/mnt/user/appdata/beyondcompare-selkies" Mode="rw" Description="Fresh Selkies AppData for app settings, saved sessions, and Beyond Compare 5 license" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/beyondcompare-selkies</Config>
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID (Unraid nobody=99)" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID (Unraid users=100)" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
   <Config Name="UMASK" Target="UMASK" Default="002" Mode="" Description="File creation umask (002 ensures Unraid SMB share compatibility on /storage-rw)" Type="Variable" Display="advanced" Required="false" Mask="false">002</Config>
