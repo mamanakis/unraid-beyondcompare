@@ -214,11 +214,11 @@ jobs:
           IMM_NOVNC: ${{ steps.tags.outputs.immutable_novnc }}
           KASM_DIG: ${{ steps.push_kasm.outputs.digest }}
           NOVNC_DIG: ${{ steps.push_novnc.outputs.digest }}
+          RELEASE_HEADING: ${{ vars.ENABLE_KEYLESS_COSIGN != 'false' && 'Published & Signed' || 'Published (Signing Skipped)' }}
         run: |
           set -euo pipefail
           {
-            echo "### 🚀 Release Environment Published & Signed"
-            echo ""
+            printf '### 🚀 Release Environment %s\n\n' "$RELEASE_HEADING"
             echo "| Variant | Immutable Rollback Tag | Published OCI Digest |"
             echo "|:---|:---|:---|"
             echo "| \`kasmvnc\` (\`:latest\`) | \`${GHCR_REPO}:${IMM_KASM}\` | \`${KASM_DIG:-not-rebuilt}\` |"

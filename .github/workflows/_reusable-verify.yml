@@ -254,23 +254,26 @@ jobs:
             echo "::notice::build-lock.json is in pre-bootstrap mode; resolving live signed inputs for PR verification."
             KASM_DIG=$(docker buildx imagetools inspect "$KASM_IMG" --format '{{json .Manifest}}' | jq -r '.digest')
             NOVNC_DIG=$(docker buildx imagetools inspect "$NOVNC_IMG" --format '{{json .Manifest}}' | jq -r '.digest')
-            APT_META=$(docker run --rm -e DEBIAN_FRONTEND=noninteractive -e EXPECTED_FPR="$GPG_FPR" ubuntu:24.04 bash -ec '
+            APT_META=$(
+              docker run --rm --interactive -e DEBIAN_FRONTEND=noninteractive \
+                -e EXPECTED_FPR="$GPG_FPR" ubuntu:24.04 bash -es <<'APT_SCRIPT' | tr -d '[:space:]'
               apt-get update -qq
               apt-get install -y --no-install-recommends ca-certificates gnupg wget -qq >/dev/null
               GNUPGHOME="$(mktemp -d)" && export GNUPGHOME && chmod 0700 "$GNUPGHOME"
               wget -U "Mozilla/5.0" -qO /tmp/scooter.asc "https://www.scootersoftware.com/DEB-GPG-KEY-scootersoftware.asc"
               gpg --batch --quiet --import /tmp/scooter.asc
-              ACTUAL_FPR=$(gpg --batch --with-colons --fingerprint | awk -F: "/^fpr:/ {print \$10; exit}")
+              ACTUAL_FPR=$(gpg --batch --with-colons --fingerprint | awk -F: '/^fpr:/ {print $10; exit}')
               [ "$ACTUAL_FPR" = "$EXPECTED_FPR" ] || { echo "GPG mismatch: $ACTUAL_FPR" >&2; exit 1; }
               install -m 0755 -d /etc/apt/keyrings
               gpg --batch --yes --export "$EXPECTED_FPR" > /etc/apt/keyrings/scootersoftware.gpg
               chmod 0644 /etc/apt/keyrings/scootersoftware.gpg
               echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/scootersoftware.gpg] https://www.scootersoftware.com/ bcompare4 non-free" > /etc/apt/sources.list.d/scootersoftware.list
               apt-get update -qq
-              VER=$(apt-cache policy bcompare | awk "/Candidate:/ {print \$2; exit}")
-              SHA=$(apt-cache show "bcompare=${VER}" | awk "/^SHA256:/ {print \$2; exit}")
+              VER=$(apt-cache policy bcompare | awk '/Candidate:/ {print $2; exit}')
+              SHA=$(apt-cache show "bcompare=${VER}" | awk '/^SHA256:/ {print $2; exit}')
               printf "%s|%s\n" "$VER" "$SHA"
-            ' | tr -d '[:space:]')
+          APT_SCRIPT
+            )
             IFS='|' read -r BC_VER BC_SHA256 <<<"$APT_META"
           fi
 
@@ -286,14 +289,16 @@ jobs:
           KASM_REPO="${KASM_IMG%%:*}"
           NOVNC_REPO="${NOVNC_IMG%%:*}"
 
-          echo "bootstrapped=${BOOTSTRAPPED}" >> "$GITHUB_OUTPUT"
-          echo "gpg_fpr=${GPG_FPR}" >> "$GITHUB_OUTPUT"
-          echo "bc_version=${BC_VER}" >> "$GITHUB_OUTPUT"
-          echo "bc_deb_sha256=${BC_SHA256}" >> "$GITHUB_OUTPUT"
-          echo "kasm_base_digest=${KASM_DIG}" >> "$GITHUB_OUTPUT"
-          echo "novnc_base_digest=${NOVNC_DIG}" >> "$GITHUB_OUTPUT"
-          echo "kasm_base_ref=${KASM_REPO}@${KASM_DIG}" >> "$GITHUB_OUTPUT"
-          echo "novnc_base_ref=${NOVNC_REPO}@${NOVNC_DIG}" >> "$GITHUB_OUTPUT"
+          {
+            echo "bootstrapped=${BOOTSTRAPPED}"
+            echo "gpg_fpr=${GPG_FPR}"
+            echo "bc_version=${BC_VER}"
+            echo "bc_deb_sha256=${BC_SHA256}"
+            echo "kasm_base_digest=${KASM_DIG}"
+            echo "novnc_base_digest=${NOVNC_DIG}"
+            echo "kasm_base_ref=${KASM_REPO}@${KASM_DIG}"
+            echo "novnc_base_ref=${NOVNC_REPO}@${NOVNC_DIG}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build KasmVNC candidate locally
         if: steps.scope.outputs.run_docker == 'true'
@@ -317,9 +322,9 @@ jobs:
           EXPECTED_VER: ${{ steps.inputs.outputs.bc_version }}
         run: |
           set -euo pipefail
-          INSTALLED_VER=$(docker run --rm --entrypoint dpkg-query local/beyondcompare:kasmvnc -W -f='${Version}' bcompare | tr -d '[:space:]')
+          INSTALLED_VER=$(docker run --rm --entrypoint dpkg-query local/beyondcompare:kasmvnc -W -f="\${Version}" bcompare | tr -d '[:space:]')
           [ "$INSTALLED_VER" = "$EXPECTED_VER" ] || { echo "::error::KasmVNC version mismatch (${INSTALLED_VER} != ${EXPECTED_VER})"; exit 1; }
-          docker run --rm --entrypoint /bin/bash local/beyondcompare:kasmvnc -ec '
+          docker run --rm --interactive --entrypoint /bin/bash local/beyondcompare:kasmvnc -es <<'KASM_SMOKE'
             test -x /usr/bin/bcompare
             test -x /defaults/autostart
             test -x /custom-cont-init.d/10-disable-http.sh
@@ -329,7 +334,7 @@ jobs:
               echo "Plain HTTP 3000 still present in /defaults/default.conf!" >&2
               exit 1
             fi
-          '
+          KASM_SMOKE
 
       - name: Scan KasmVNC image with Trivy (Table + SARIF)
         if: steps.scope.outputs.run_docker == 'true'
@@ -390,14 +395,14 @@ jobs:
           EXPECTED_VER: ${{ steps.inputs.outputs.bc_version }}
         run: |
           set -euo pipefail
-          INSTALLED_VER=$(docker run --rm --entrypoint dpkg-query local/beyondcompare:novnc -W -f='${Version}' bcompare | tr -d '[:space:]')
+          INSTALLED_VER=$(docker run --rm --entrypoint dpkg-query local/beyondcompare:novnc -W -f="\${Version}" bcompare | tr -d '[:space:]')
           [ "$INSTALLED_VER" = "$EXPECTED_VER" ] || { echo "::error::noVNC version mismatch (${INSTALLED_VER} != ${EXPECTED_VER})"; exit 1; }
-          docker run --rm --entrypoint /bin/sh local/beyondcompare:novnc -ec '
+          docker run --rm --interactive --entrypoint /bin/sh local/beyondcompare:novnc -es <<'NOVNC_SMOKE'
             test -x /usr/bin/bcompare
             test -x /startapp.sh
             [ "${SECURE_CONNECTION:-}" = "1" ] || { echo "SECURE_CONNECTION must default to 1" >&2; exit 1; }
             [ "${VNC_LOCALHOST_ONLY:-}" = "1" ] || { echo "VNC_LOCALHOST_ONLY must default to 1" >&2; exit 1; }
-          '
+          NOVNC_SMOKE
 
       - name: Scan noVNC image with Trivy (Table + SARIF)
         if: steps.scope.outputs.run_docker == 'true'

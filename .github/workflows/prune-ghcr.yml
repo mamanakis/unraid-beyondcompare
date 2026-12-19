@@ -39,7 +39,9 @@ jobs:
           set -euo pipefail
           OWNER_LC=$(printf '%s' "$GH_OWNER" | tr '[:upper:]' '[:lower:]')
           API_SCOPE="users"
-          [ "$OWNER_TYPE" = "Organization" ] && API_SCOPE="orgs"
+          if [ "$OWNER_TYPE" = "Organization" ]; then
+            API_SCOPE="orgs"
+          fi
 
           DRY_RUN="true"
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_DRY_RUN" = "false" ]; then
@@ -55,50 +57,54 @@ jobs:
               --jq '.[]' | jq -s '.'
           )
 
-          # Strictly allowlist ONLY project-generated tags matching <ver>-(<sha>-)?(kasmvnc|novnc),
-          # exclude rolling/active tags, and retain the 2 newest historical versions PER VARIANT!
+          # Exclude untagged and active package versions. Require all tags on a version
+          # to match the same variant's pattern, then keep its two newest matches.
           CANDIDATES=$(printf '%s' "$VERSIONS_JSON" | jq -r --arg active "$ACTIVE_VER" '
             def variant_candidates($suffix):
               [
                 .[]
                 | select((.metadata.container.tags // [] | length) > 0)
                 | select(.metadata.container.tags | all(
-                    test("^[0-9]+\\.[0-9]+.*-" + $suffix + "$") and
+                    test("^[0-9]+[.][0-9]+.*-" + $suffix + "$") and
                     (startswith($active + "-") | not)
                   ))
               ]
               | sort_by(.updated_at) | reverse
               | .[2:]
               | .[]
-              | select((now - (.updated_at | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601)) >= 31536000)
+              | select((now - (.updated_at | sub("[.][0-9]+"; "") | sub("[+]00:00$"; "Z") | fromdateiso8601)) >= 31536000)
               | "\($suffix)\t\(.id)\t\(.updated_at)\t\(.metadata.container.tags | join(","))";
 
             (variant_candidates("kasmvnc"), variant_candidates("novnc"))
           ')
 
-          {
-            echo "### 🧹 GHCR Retention Report (Mode: \`$( [ "$DRY_RUN" = "true" ] && echo "DRY-RUN" || echo "LIVE DELETE" )\`)"
-            echo ""
-          } >> "$GITHUB_STEP_SUMMARY"
+          MODE="DRY-RUN"
+          if [ "$DRY_RUN" = "false" ]; then
+            MODE="LIVE DELETE"
+          fi
+          TICK='`'
+          printf '### 🧹 GHCR Retention Report (Mode: %s)\n\n' "$TICK$MODE$TICK" >> "$GITHUB_STEP_SUMMARY"
 
           if [ -z "$CANDIDATES" ]; then
             echo "No allowlisted historical tags >= 365 days old eligible for pruning." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          {
-            echo "| Variant | Version ID | Updated At | Tags | Action |"
-            echo "|:---|:---|:---|:---|:---|"
-          } >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' \
+            '| Variant | Version ID | Updated At | Tags | Action |' \
+            '|:---|:---|:---|:---|:---|' >> "$GITHUB_STEP_SUMMARY"
 
           while IFS=$'\t' read -r VARIANT VERSION_ID UPDATED_AT TAGS; do
             [ -z "$VERSION_ID" ] && continue
             if [ "$DRY_RUN" = "true" ]; then
               echo "[DRY-RUN] Would delete ${VARIANT} version ${VERSION_ID} (${TAGS}, updated ${UPDATED_AT})"
-              echo "| \`${VARIANT}\` | \`${VERSION_ID}\` | \`${UPDATED_AT}\` | \`${TAGS}\` | Dry-Run (Kept) |" >> "$GITHUB_STEP_SUMMARY"
+              ACTION="Dry-Run (Kept)"
             else
               echo "Deleting ${VARIANT} version ${VERSION_ID} (${TAGS})..."
               gh api -X DELETE "/${API_SCOPE}/${OWNER_LC}/packages/container/beyondcompare/versions/${VERSION_ID}"
-              echo "| \`${VARIANT}\` | \`${VERSION_ID}\` | \`${UPDATED_AT}\` | \`${TAGS}\` | Deleted |" >> "$GITHUB_STEP_SUMMARY"
+              ACTION="Deleted"
             fi
+            printf '| %s | %s | %s | %s | %s |\n' \
+              "$TICK$VARIANT$TICK" "$TICK$VERSION_ID$TICK" "$TICK$UPDATED_AT$TICK" \
+              "$TICK$TAGS$TICK" "$ACTION" >> "$GITHUB_STEP_SUMMARY"
           done <<<"$CANDIDATES"
