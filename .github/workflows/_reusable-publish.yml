@@ -43,7 +43,7 @@ jobs:
       id-token: write
     steps:
       - name: Check out merged main commit
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -154,7 +154,7 @@ jobs:
       - name: Attest SLSA build provenance for KasmVNC
         if: inputs.publish_kasmvnc
         continue-on-error: true
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ steps.tags.outputs.ghcr_repo }}
           subject-digest: ${{ steps.push_kasm.outputs.digest }}
@@ -192,7 +192,7 @@ jobs:
       - name: Attest SLSA build provenance for noVNC
         if: inputs.publish_novnc
         continue-on-error: true
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ steps.tags.outputs.ghcr_repo }}
           subject-digest: ${{ steps.push_novnc.outputs.digest }}
