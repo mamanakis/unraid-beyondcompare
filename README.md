@@ -39,15 +39,15 @@ The pipeline builds, smoke-tests, and vulnerability-scans two distinct container
 
 ---
 
-## ⚙️ Setting Up Your Private Build Chain
+## ⚙️ Setting Up Your Build Chain
 
-> **Important EULA & Package Visibility Notice:** While this Git repository contains only MIT-licensed build recipes (`Dockerfile`s, workflows, lockfiles, and XML templates), **the built container images contain the installed proprietary Beyond Compare 5 binary and Scooter Software icon inside their OCI layers**. Keep your `ghcr.io` package (and any optional Docker Hub repository) set to **Private** for personal/internal home-network use unless you have independently verified redistribution terms with Scooter Software.
+> **Important EULA & Package Visibility Notice:** While this Git repository contains only MIT-licensed build recipes (`Dockerfile`s, workflows, lockfiles, and XML templates), **the built container images contain the installed proprietary Beyond Compare 5 binary and Scooter Software icon inside their OCI layers**.
 
 ### Step 1: Configure Environments, Ruleset & Secrets
 1. **Fork** this repository and replace `@mamanakis` in `.github/CODEOWNERS` (and `mamanakis` in `templates/*.xml`) with your own GitHub username (`<your-github-username>`).
 2. In **Settings → Environments** and **Settings → Rules → Rulesets**, set up:
    * **`development`:** No secrets and available to PR verification.
-   * **`release`:** Restrict deployment to `main`. Keep the GHCR package private before the first staging push. Only configure the optional `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets if the destination package already exists and is private.
+   * **`release`:** Restrict deployment to `main`.
    * **`registry-maintenance`:** Restrict deployment to `main`; consider required reviewers. Leave `GHCR_PRUNE_ENABLED` unset until you have validated the dry-run results.
    * **`main-branch-release-gate`:** Require PRs, linear history, code-owner review and the exact check-run name **`PR verification gate`** from GitHub Actions. Keep the existing rule during migration until the new check has appeared on a test PR. Committing ruleset JSON does not activate it.
 3. For unattended lockfile/pinact PR creation, configure `AUTOMERGE_PAT` with repository-scoped **Contents**, **Pull requests**, and, for workflow edits, **Workflows** write access, or use an equivalent GitHub App token. With the built-in `GITHUB_TOKEN` fallback, GitHub may require approval of PR CI; a push using that token does not start another push-triggered workflow. Recovery uses the built-in token’s **Actions: write** to dispatch reconciliation explicitly.
@@ -56,7 +56,7 @@ The pipeline builds, smoke-tests, and vulnerability-scans two distinct container
 ### Step 2: Bootstrap `build-lock.json` & Publish Initial Images
 1. Open the **Actions** tab, select **Update Build Lockfile**, and click **Run workflow**.
 2. That run verifies Scooter Software's GPG fingerprint against [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), writes the live `bcompare` version, `.deb` SHA-256, and upstream base-image digests into root `build-lock.json`, opens a PR, runs **`PR verification gate`** in `development`, and auto-merges into `main`.
-3. Upon merge to `main`, **Release Container Images** reconciles and promotes both `:latest` (`:kasmvnc`) and `:novnc` in your private `ghcr.io/<your-github-username>/beyondcompare` registry.
+3. Upon merge to `main`, **Release Container Images** reconciles and promotes both `:latest` (`:kasmvnc`) and `:novnc` your `ghcr.io/<your-github-username>/beyondcompare` registry.
 4. If GitHub Artifact Attestations are enabled, verify provenance by digest (replace the placeholder):
    ```bash
    gh attestation verify oci://ghcr.io/<your-github-username>/beyondcompare@sha256:<digest> --repo <your-github-username>/unraid-beyondcompare
@@ -68,14 +68,7 @@ A change to [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR) requires full P
 
 ## 🚀 Installing on Unraid (Home Network HTTPS Setup)
 
-### 1. Authenticate Unraid to Your Private `ghcr.io` Package
-1. Create a GitHub Personal Access Token (classic) with **`read:packages`** scope only.
-2. On Unraid, log in via `--password-stdin` (and persist `/root/.docker/config.json` via `/boot/config/go` with `chmod 600`):
-   ```bash
-   echo "YOUR_READ_PACKAGES_PAT" | docker login ghcr.io -u <your-github-username> --password-stdin
-   ```
-
-### 2. Add Your Chosen Template from `templates/`
+### 1. Add Your Chosen Template from `templates/`
 * **High-Performance Variant (`latest` / `kasmvnc`):** `templates/unraid-dockerMan-template.xml` (`PUID`/`PGID`, HTTPS-only port `3001`, AppData `/mnt/user/appdata/beyondcompare-kasmvnc`)
 * **Lightweight Variant (`novnc`):** `templates/unraid-dockerMan-template-novnc.xml` (`USER_ID`/`GROUP_ID`, HTTPS-only port `5800`, AppData `/mnt/user/appdata/beyondcompare-novnc`)
 
@@ -86,7 +79,7 @@ A change to [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR) requires full P
 5. Select specific Unraid shares for **Primary Compare Share (`/storage`, Read-Only)** (and optional **Secondary Compare Share `/storage-2`**) rather than mounting `/mnt/user/` root so `appdata` remains isolated from the desktop session.
 6. *(Optional)* Map a specific destination folder to **Writable Sync Target (`/storage-rw`)** only when actively merging or syncing files.
 
-### 3. Home-LAN Let's Encrypt TLS & Remote Access
+### 2. Home-LAN Let's Encrypt TLS & Remote Access
 > **⚠️ Network Security Warning:** Built-in KasmVNC Basic Auth and `jlesage` VNC password auth (truncated at 8 characters by the RFB protocol) are strictly for **trusted home-LAN defense-in-depth**. Never port-forward `3001` or `5800` to the internet; use **WireGuard / Tailscale VPN** or an MFA-protected HTTPS reverse proxy (SWAG, Caddy, Traefik + Authelia/Authentik).
 
 To eliminate self-signed browser warnings on your home LAN without opening router ports, issue a certificate via **ACME `DNS-01`** (e.g., SWAG, Nginx Proxy Manager, or `acme.sh`) and either proxy to the container or sync `fullchain.pem` + `privkey.pem` directly into AppData using the Unraid **User Scripts** sync job:
@@ -108,9 +101,9 @@ Configure the helper’s `TLS_HOSTNAME` to the actual WebUI DNS name and the per
 ---
 
 ## 🔑 Licensing & Legal Disclaimer
-
+No licenses are include. You must secure your own license from Scooter Software.
 Open `https://<UNRAID-IP>:3001` (KasmVNC) or `https://<UNRAID-IP>:5800` (noVNC) and enter your key via **Help -> Enter Key...**.
 
 **Build Recipes & Templates (MIT License):** All `Dockerfile`s, GitHub Actions workflows, lockfiles, and Unraid `XML` templates in this repository are released under the [MIT License](LICENSE).
 
-**Beyond Compare 5 (Proprietary):** Container builds install the unmodified evaluation package of Beyond Compare 5 and WebUI icon from official Scooter Software servers (`scootersoftware.com`). Because **built OCI container images contain Scooter Software binaries and assets**, keep published container packages **Private** for licensed internal use unless redistribution is explicitly authorized by Scooter Software. Independent project; not affiliated with or endorsed by Scooter Software.
+**Beyond Compare 5 (Proprietary):** Container builds install the unmodified evaluation package of Beyond Compare 5 and WebUI icon from official Scooter Software servers. Independent project; not affiliated with or endorsed by Scooter Software.
