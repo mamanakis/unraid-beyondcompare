@@ -75,9 +75,6 @@ jobs:
           OWNER_LC=$(printf '%s' "$GH_OWNER" | tr '[:upper:]' '[:lower:]')
           GHCR_REPO="ghcr.io/${OWNER_LC}/beyondcompare"
           SHORT_SHA="${GIT_SHA:0:7}"
-          echo "ghcr_repo=${GHCR_REPO}" >> "$GITHUB_OUTPUT"
-          echo "immutable_kasm=${BC_VER}-${SHORT_SHA}-kasmvnc" >> "$GITHUB_OUTPUT"
-          echo "immutable_novnc=${BC_VER}-${SHORT_SHA}-novnc" >> "$GITHUB_OUTPUT"
 
           USE_DH="false"
           DH_REPO=""
@@ -86,9 +83,13 @@ jobs:
             USE_DH="true"
             DH_REPO="${DH_USER_LC}/beyondcompare"
           fi
-          echo "use_dockerhub=${USE_DH}" >> "$GITHUB_OUTPUT"
 
           {
+            echo "ghcr_repo=${GHCR_REPO}"
+            echo "immutable_kasm=${BC_VER}-${SHORT_SHA}-kasmvnc"
+            echo "immutable_novnc=${BC_VER}-${SHORT_SHA}-novnc"
+            echo "use_dockerhub=${USE_DH}"
+
             echo "tags_kasmvnc<<EOF"
             echo "${GHCR_REPO}:latest"
             echo "${GHCR_REPO}:kasmvnc"
@@ -101,9 +102,7 @@ jobs:
               echo "${DH_REPO}:${BC_VER}-${SHORT_SHA}-kasmvnc"
             fi
             echo "EOF"
-          } >> "$GITHUB_OUTPUT"
 
-          {
             echo "tags_novnc<<EOF"
             echo "${GHCR_REPO}:novnc"
             echo "${GHCR_REPO}:${BC_VER}-novnc"
