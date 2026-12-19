@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=ghcr.io/linuxserver/baseimage-kasmvnc:latest
+ARG BASE_IMAGE=ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble
 FROM ${BASE_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive
