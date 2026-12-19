@@ -118,9 +118,10 @@ jobs:
           bash .github/ci/smoke-image.sh "$IMAGE" "$VARIANT" "$BC_VER" true
 
       - name: Scan staged image with Trivy (Blocking gate on CRITICAL)
+        if: steps.plan.outputs.publish == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ steps.build.outputs.image_ref }} # Keep your existing image-ref expression here
+          image-ref: ${{ steps.registries.outputs.repo }}@${{ steps.stage.outputs.digest }}
           scanners: 'vuln'
           format: 'table'
           severity: 'CRITICAL'
@@ -129,9 +130,10 @@ jobs:
           exit-code: '1'
 
       - name: Scan staged image with Trivy (Advisory report on HIGH)
+        if: steps.plan.outputs.publish == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ steps.build.outputs.image_ref }} # Keep your existing image-ref expression here
+          image-ref: ${{ steps.registries.outputs.repo }}@${{ steps.stage.outputs.digest }}
           scanners: 'vuln'
           format: 'table'
           severity: 'HIGH'
