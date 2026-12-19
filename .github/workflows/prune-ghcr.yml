@@ -48,8 +48,12 @@ jobs:
             DRY_RUN="false"
           fi
 
-          ACTIVE_VER=$(jq -r '.bcompare.version' build-lock.json)
-          VERSIONS_JSON=$(gh api --paginate "/${API_SCOPE}/${OWNER_LC}/packages/container/beyondcompare/versions?per_page=100" -q '.[]' 2>/dev/null | jq -s '.' || echo "[]")
+          ACTIVE_VER=$(jq -er '.bcompare.version | strings | select(length > 0)' build-lock.json)
+
+          VERSIONS_JSON=$(
+            gh api --paginate "/${API_SCOPE}/${OWNER_LC}/packages/container/beyondcompare/versions?per_page=100" \
+              --jq '.[]' | jq -s '.'
+          )
 
           # Strictly allowlist ONLY project-generated tags matching <ver>-(<sha>-)?(kasmvnc|novnc),
           # exclude rolling/active tags, and retain the 2 newest historical versions PER VARIANT!
