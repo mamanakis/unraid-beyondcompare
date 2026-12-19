@@ -60,7 +60,7 @@ jobs:
 
       - name: Install Sigstore Cosign for keyless OIDC signing
         if: vars.ENABLE_KEYLESS_COSIGN != 'false'
-        uses: sigstore/cosign-installer@v4
+        uses: sigstore/cosign-installer@v3
 
       - name: Compute rolling, version & immutable build tags
         id: tags
