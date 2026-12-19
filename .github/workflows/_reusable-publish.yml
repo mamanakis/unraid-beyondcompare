@@ -125,7 +125,7 @@ jobs:
           scanners: vuln
           severity: 'CRITICAL,HIGH'
           ignore-unfixed: true
-          trivyignores: '.trivyignore'
+          trivyignores: ${{ matrix.variant == 'kasmvnc' && '.github/ci/trivy-kasmvnc-legacy.yaml' || '.trivyignore' }}
           exit-code: '1'
 
       - name: Block staging promotion on detected secrets

@@ -80,11 +80,9 @@ RUN printf '#!/bin/sh\nexport HOME=/config\nmkdir -p /config/.config/bcompare5\n
 # Work around a stale nginx path in the base image's certificate monitor.
 RUN set -eu; \
     monitor=/etc/services.d/certsmonitor/run; \
-    if [ -f "$monitor" ] && [ ! -x /usr/sbin/nginx ] && \
-       grep -Fq '/usr/sbin/nginx' "$monitor"; then \
-        test -x /opt/base/sbin/nginx; \
-        sed -i 's|/usr/sbin/nginx|/opt/base/sbin/nginx|g' "$monitor"; \
-    fi
+    grep -Eq '^[[:space:]]*/(usr/sbin|opt/base/sbin)/nginx -s reload[[:space:]]*$' "$monitor" \
+        || { echo "Unexpected nginx reload command in $monitor" >&2; exit 1; }; \
+    sed -Ei "s~^([[:space:]]*)/(usr/sbin|opt/base/sbin)/nginx -s reload[[:space:]]*$~\1/opt/base/sbin/nginx -c /opt/base/etc/nginx/nginx.conf -g 'daemon off;' -s reload~" "$monitor"
 
 EXPOSE 5800
 
