@@ -37,5 +37,5 @@ misconfigurations:
 secrets:
   - id: private-key
     paths:
-      - etc/ssl/private/ssl-cert-snakeoil.key
+      - /etc/ssl/private/ssl-cert-snakeoil.key
     statement: Default snakeoil key present in development image
