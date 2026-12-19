@@ -43,7 +43,7 @@ jobs:
       id-token: write
     steps:
       - name: Check out merged main commit
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
@@ -67,11 +67,11 @@ jobs:
           echo "gpg_fpr=${GPG_FPR}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Install Sigstore Cosign for keyless OIDC signing
         if: vars.ENABLE_KEYLESS_COSIGN != 'false'
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
 
       - name: Compute rolling, version & immutable build tags
         id: tags
@@ -127,7 +127,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -135,7 +135,7 @@ jobs:
 
       - name: Log in to Docker Hub (Optional, from release environment secrets)
         if: steps.tags.outputs.use_dockerhub == 'true'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -143,7 +143,7 @@ jobs:
       - name: Build and push KasmVNC image
         id: push_kasm
         if: inputs.publish_kasmvnc
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./kasmvnc
           push: true
@@ -164,7 +164,7 @@ jobs:
       - name: Attest SLSA build provenance for KasmVNC
         if: inputs.publish_kasmvnc
         continue-on-error: true
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:
           subject-name: ${{ steps.tags.outputs.ghcr_repo }}
           subject-digest: ${{ steps.push_kasm.outputs.digest }}
@@ -181,7 +181,7 @@ jobs:
       - name: Build and push noVNC image
         id: push_novnc
         if: inputs.publish_novnc
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./novnc
           push: true
@@ -202,7 +202,7 @@ jobs:
       - name: Attest SLSA build provenance for noVNC
         if: inputs.publish_novnc
         continue-on-error: true
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:
           subject-name: ${{ steps.tags.outputs.ghcr_repo }}
           subject-digest: ${{ steps.push_novnc.outputs.digest }}
