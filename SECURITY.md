@@ -56,7 +56,7 @@ Consumers deploying this repository can rely on and independently verify the fol
 
 1. **HTTPS-Only Container Listeners:** Plain HTTP (`3000` on KasmVNC; unencrypted `5800` and external raw VNC `5900` on noVNC) is disabled inside the built images.
 2. **Cryptographically Locked Inputs (`build-lock.json`):**
-   * **Scooter Software APT Signing Key Fingerprint:** Pinned to `EC34ED227AFAE3F2B3C901B6C1A7237B88298120` and scoped strictly via `Signed-By` (`/etc/apt/keyrings/scootersoftware.gpg`).
+   * **Scooter Software APT Signing Key Fingerprint:** Pinned to `8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2` and scoped strictly via `Signed-By` (`/etc/apt/keyrings/scootersoftware.gpg`).
    * **Package & Base Integrity:** Exact `bcompare` version, `.deb` SHA-256 checksum, and upstream base-image `@sha256` digests are locked in `build-lock.json` and asserted inside `Dockerfile` builds + post-build `dpkg-query` smoke tests prior to publishing.
 3. **Hardened CI/CD & 7-Day Dependency Cooldown:**
    * GitHub Actions are pinned to full 40-character commit SHAs via `pinact` (`.pinact.yaml` `min_age: 7`) and updated weekly by Dependabot with a **7-day supply-chain cooldown** (`cooldown: default-days: 7`) while verified CVE advisories bypass cooldown immediately.
