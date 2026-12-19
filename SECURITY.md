@@ -8,7 +8,7 @@ Security updates are applied continuously to the `main` branch and published to 
 |---|---|---|---|
 | **Repository Build Chain & Templates** | `main` | ✅ Yes | Active `Dockerfile`s, GitHub Actions workflows, `build-lock.json`, and `templates/*.xml` |
 | **Beyond Compare 5 — Selkies** | `:latest`, `:selkies`, `:<active-5.x>-selkies` | ✅ Yes | Rebuilt automatically on Beyond Compare `5.x` or `linuxserver/baseimage-selkies:debiantrixie` updates |
-| **Beyond Compare 5 — noVNC** | `:novnc`, `:<active-5.x>-novnc` | ✅ Yes | Rebuilt automatically on Beyond Compare `5.x` or `jlesage/baseimage-gui:ubuntu-24.04-v4` updates |
+| **Beyond Compare 5 — noVNC** | `:novnc`, `:<active-5.x>-novnc` | ✅ Yes | Rebuilt automatically on Beyond Compare `5.x` or `jlesage/baseimage-gui:ubuntu-26.04-v4` updates |
 | **Retired KasmVNC** | `:kasmvnc`, `:<version>-kasmvnc` | Rollback only | Not rebuilt, promoted, or pruned by the new pipeline |
 | **Immutable Historical Rollback Tags** | `:<ver>-<image-digest>-<variant>` (including legacy commit-SHA tags) | ⚠️ Rollback Only | Eligible for pruning after at least 365 days, subject to retention protections; **not** rebuilt with new OS/base-image patches |
 | **Beyond Compare 4.x and older** | `< 5.0` | ❌ No | End of support in this build chain |
