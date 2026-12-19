@@ -3,14 +3,14 @@
 [![PR Verification](https://github.com/mamanakis/unraid-beyondcompare/actions/workflows/ci-pr-verify.yml/badge.svg)](https://github.com/mamanakis/unraid-beyondcompare/actions/workflows/ci-pr-verify.yml)
 [![Release Container Images](https://github.com/mamanakis/unraid-beyondcompare/actions/workflows/cd-release.yml/badge.svg)](https://github.com/mamanakis/unraid-beyondcompare/actions/workflows/cd-release.yml)
 
-This repository provides a hardened, lockfile-driven CI/CD pipeline to build, verify, sign, and maintain private, Unraid-compatible **HTTPS-only** Docker containers for **Beyond Compare 5**.
+This repository provides a hardened, lockfile-driven CI/CD pipeline to build, verify, sign, and maintain private, Unraid-compatible Docker with an **HTTPS-only published WebUI** containers for **Beyond Compare 5**.
 
 The pipeline builds, smoke-tests, and vulnerability-scans two distinct container variants—each equipped with GPG-fingerprint + SHA-256 `.deb` verification, keyless SLSA provenance & Sigstore Cosign signing, Docker `HEALTHCHECK` probes, explicit Read-Only share mounts, isolated AppData directories, and Unraid v2 XML templates in `templates/`:
 
-### KasmVNC Build (High Performance — Default)
-* Wraps Beyond Compare 5 inside `ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble` (digest-pinned in `build-lock.json`).
-* **HTTPS-Only (`3001`):** Plain HTTP port `3000` is stripped inside the container image and at startup; supports bidirectional HTTPS clipboard sync, required Basic Authentication (`CUSTOM_USER` / `PASSWORD`), custom Let's Encrypt TLS certificates (`/config/ssl/`), and an Openbox right-click recovery menu.
-* Footprint: ~1.1–1.2 GB extracted.
+### Selkies Build (High Performance — Default)
+* Wraps Beyond Compare 5 inside `ghcr.io/linuxserver/baseimage-selkies:debiantrixie` (digest-pinned in `build-lock.json`).
+* **HTTPS WebUI (`3001`):** Only this port is published. Selkies starts Beyond Compare in its X11 session and requires `CUSTOM_USER` / `PASSWORD`. The upstream container may still listen on `3000` internally. Never publish it, publish all ports, or put this GUI in host or directly routed LAN networking.
+* **Runtime defaults:** Hardening is enabled and passwordless `sudo`, Docker-in-Docker, and Pelorus are disabled by default. Use a dedicated bridge if other containers are untrusted. See the [LinuxServer.io Selkies docs](https://docs.linuxserver.io/selkies/) for browser and upstream runtime requirements.
 
 ### noVNC Build (Lightweight)
 * Wraps Beyond Compare 5 inside `jlesage/baseimage-gui:ubuntu-24.04-v4` (digest-pinned in `build-lock.json`).
@@ -18,10 +18,11 @@ The pipeline builds, smoke-tests, and vulnerability-scans two distinct container
 * Footprint: ~300 MB extracted.
 
 ### Supported Docker Tags & Safe Retention Policy
-* `latest` or `kasmvnc`: Rolling KasmVNC variant *(retained indefinitely)*.
+* `latest` or `selkies`: Rolling Selkies variant *(retained indefinitely)*.
+* `kasmvnc`: Retired; existing tags are left untouched and do not receive updates. Pin the old image digest for a rollback.
 * `novnc`: Rolling `jlesage` lightweight variant *(retained indefinitely)*.
-* `<version>-kasmvnc` / `<version>-novnc` (e.g., `5.2.8-33052-kasmvnc`): Current release tags for a Beyond Compare version.
-* `<version>-<git_sha>-kasmvnc` / `<version>-<git_sha>-novnc` (e.g., `5.2.8-33052-a1b2c3d-kasmvnc`): Legacy rollback tags remain available subject to retention. New rollback tags are `<version>-<64-hex-image-digest>-<variant>`; this workflow refuses to retarget one. Use `image@sha256:…` for digest-pinned rollback.
+* `<version>-selkies` / `<version>-novnc` (e.g., `5.2.8-33052-selkies`): Current release tags for a Beyond Compare version.
+* Immutable rollback tags are `<version>-<64-hex-image-digest>-<variant>`. Older commit-SHA-based tags are historical. Publishing never retargets an immutable rollback tag; use `image@sha256:…` for digest-pinned rollback.
 * **Per-variant retention:** Dry-run by default. Live deletion requires `GHCR_PRUNE_ENABLED=true`, protected `main` and the `registry-maintenance` environment. The policy protects active/rolling releases and at least two distinct historical releases per variant. It only considers recognized rollback records at least 365 days past their last update; stage-only or unexpected tags are not automatically deleted.
 
 ---
@@ -56,7 +57,7 @@ The pipeline builds, smoke-tests, and vulnerability-scans two distinct container
 ### Step 2: Bootstrap `build-lock.json` & Publish Initial Images
 1. Open the **Actions** tab, select **Update Build Lockfile**, and click **Run workflow**.
 2. That run verifies Scooter Software's GPG fingerprint against [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), writes the live `bcompare` version, `.deb` SHA-256, and upstream base-image digests into root `build-lock.json`, opens a PR, runs **`PR verification gate`** in `development`, and auto-merges into `main`.
-3. Upon merge to `main`, **Release Container Images** reconciles and promotes both `:latest` (`:kasmvnc`) and `:novnc` your `ghcr.io/<your-github-username>/beyondcompare` registry.
+3. Upon merge to `main`, **Release Container Images** reconciles and promotes both `:latest` / `:selkies` and `:novnc` to your `ghcr.io/<your-github-username>/beyondcompare` registry.
 4. If GitHub Artifact Attestations are enabled, verify provenance by digest (replace the placeholder):
    ```bash
    gh attestation verify oci://ghcr.io/<your-github-username>/beyondcompare@sha256:<digest> --repo <your-github-username>/unraid-beyondcompare
@@ -69,24 +70,25 @@ A change to [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR) requires full P
 ## 🚀 Installing on Unraid (Home Network HTTPS Setup)
 
 ### 1. Add Your Chosen Template from `templates/`
-* **High-Performance Variant (`latest` / `kasmvnc`):** `templates/unraid-dockerMan-template.xml` (`PUID`/`PGID`, HTTPS-only port `3001`, AppData `/mnt/user/appdata/beyondcompare-kasmvnc`)
+
+Replacing an existing KasmVNC installation? See [migration and rollback](SELKIES-MIGRATION.md).
+* **Selkies Variant (`latest` / `selkies`):** `templates/unraid-dockerMan-template.xml` (`PUID`/`PGID`, published HTTPS port `3001`, AppData `/mnt/user/appdata/beyondcompare-selkies`)
 * **Lightweight Variant (`novnc`):** `templates/unraid-dockerMan-template-novnc.xml` (`USER_ID`/`GROUP_ID`, HTTPS-only port `5800`, AppData `/mnt/user/appdata/beyondcompare-novnc`)
 
 1. Copy your chosen XML file(s) from `templates/` to `/boot/config/plugins/dockerMan/templates-user/`.
 2. In Unraid **Docker -> Add Container**, select **`BeyondCompare`** or **`BeyondCompare-noVNC`**.
-3. Replace `your-github-username` (**all lowercase**) with your actual GitHub username in **Repository**.
-4. Enter a required **WebUI Password** (`PASSWORD` on KasmVNC, or `VNC_PASSWORD` on noVNC).
+3. Set **Repository** to your published image (`ghcr.io/<owner>/beyondcompare:latest` or `:novnc`); use a lowercase registry owner. Connect to a bridge network and publish only that variant’s HTTPS port.
+4. Enter a required **WebUI Password** (`PASSWORD` on Selkies, or `VNC_PASSWORD` on noVNC).
 5. Select specific Unraid shares for **Primary Compare Share (`/storage`, Read-Only)** (and optional **Secondary Compare Share `/storage-2`**) rather than mounting `/mnt/user/` root so `appdata` remains isolated from the desktop session.
 6. *(Optional)* Map a specific destination folder to **Writable Sync Target (`/storage-rw`)** only when actively merging or syncing files.
 
 ### 2. Home-LAN Let's Encrypt TLS & Remote Access
-> **⚠️ Network Security Warning:** Built-in KasmVNC Basic Auth and `jlesage` VNC password auth (truncated at 8 characters by the RFB protocol) are strictly for **trusted home-LAN defense-in-depth**. Never port-forward `3001` or `5800` to the internet; use **WireGuard / Tailscale VPN** or an MFA-protected HTTPS reverse proxy (SWAG, Caddy, Traefik + Authelia/Authentik).
+> **⚠️ Network Security Warning:** Built-in Selkies Basic Auth and `jlesage` VNC password auth (truncated at 8 characters by the RFB protocol) are strictly for **trusted home-LAN defense-in-depth**. Never port-forward `3001` or `5800` to the internet; use **WireGuard / Tailscale VPN** or an MFA-protected HTTPS reverse proxy (SWAG, Caddy, Traefik + Authelia/Authentik).
 
-To eliminate self-signed browser warnings on your home LAN without opening router ports, issue a certificate via **ACME `DNS-01`** (e.g., SWAG, Nginx Proxy Manager, or `acme.sh`) and either proxy to the container or sync `fullchain.pem` + `privkey.pem` directly into AppData using the Unraid **User Scripts** sync job:
-* **KasmVNC native cert paths:** `/mnt/user/appdata/beyondcompare-kasmvnc/ssl/cert.pem` & `cert.key`
-* **noVNC native cert paths:** `/mnt/user/appdata/beyondcompare-novnc/certs/web-fullchain.pem` & `web-privkey.pem` *(auto-reloaded every 60s)*
+To eliminate self-signed browser warnings on your home LAN without opening router ports, issue a certificate via **ACME `DNS-01`**:
 
-Configure the helper’s `TLS_HOSTNAME` to the actual WebUI DNS name and the per-variant UID/GID to match your AppData. It checks the source chain, hostname, expiry and key match, then stages both files before replacement. It verifies the leaf served by running containers; it never falls back to restarting KasmVNC. A failed reload is checked again next run. See [TLS rollout and recovery](AUDIT-FIXES.md#tls-rollout-and-recovery).
+* **Selkies:** Terminate your managed certificate at an authenticated HTTPS reverse proxy, with WebSocket forwarding to `https://<selkies-backend>:3001`. Configure the proxy to trust the backend TLS certificate; keep the container ports private behind the proxy where practical. This repository does not copy certificates into Selkies AppData or reload its internal TLS service.
+* **noVNC:** The Unraid **User Scripts** sync helper still validates and installs the chain and key in `/mnt/user/appdata/beyondcompare-novnc/certs/` (`web-fullchain.pem` and `web-privkey.pem`), then checks the served certificate. Set `LE_LIVE_DIR`, `TLS_HOSTNAME`, and any needed `NOVNC_*` overrides. It does not restart the container; on a failed reload, inspect the logs and rerun the sync after correcting the problem.
 
 ### Volume Mappings & Permissions
 
@@ -101,9 +103,9 @@ Configure the helper’s `TLS_HOSTNAME` to the actual WebUI DNS name and the per
 ---
 
 ## 🔑 Licensing & Legal Disclaimer
-No licenses are include. You must secure your own license from Scooter Software.
-Open `https://<UNRAID-IP>:3001` (KasmVNC) or `https://<UNRAID-IP>:5800` (noVNC) and enter your key via **Help -> Enter Key...**.
+No licenses are included. You must secure your own license from Scooter Software.
+Open `https://<UNRAID-IP>:3001` (Selkies) or `https://<UNRAID-IP>:5800` (noVNC) and enter your key via **Help -> Enter Key...**.
 
 **Build Recipes & Templates (MIT License):** All `Dockerfile`s, GitHub Actions workflows, lockfiles, and Unraid `XML` templates in this repository are released under the [MIT License](LICENSE).
 
-**Beyond Compare 5 (Proprietary):** Container builds install the unmodified evaluation package of Beyond Compare 5 and WebUI icon from official Scooter Software servers. Independent project; not affiliated with or endorsed by Scooter Software.
+**Beyond Compare 5 (Proprietary):** Container builds install the unmodified evaluation package of Beyond Compare 5 from official Scooter Software servers and use its official icon where supported by the WebUI. Independent project; not affiliated with or endorsed by Scooter Software.

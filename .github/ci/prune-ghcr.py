@@ -13,9 +13,10 @@ import sys
 from lockfile import VARIANTS, VERSION, load
 
 AGE = dt.timedelta(days=365)
-ROLLBACK = re.compile(rf'(?P<version>{VERSION})-(?P<identity>[0-9a-f]{{7}}|[0-9a-f]{{40}}|[0-9a-f]{{64}})-(?P<variant>kasmvnc|novnc)')
-STAGE = re.compile(r'candidate-[0-9]+-[0-9]+-(kasmvnc|novnc)')
-ALIAS = re.compile(rf'(?P<version>{VERSION})-(?P<variant>kasmvnc|novnc)')
+# Match active variants only. Retired KasmVNC tags protect their versions as unknown tags.
+ROLLBACK = re.compile(rf'(?P<version>{VERSION})-(?P<identity>[0-9a-f]{{7}}|[0-9a-f]{{40}}|[0-9a-f]{{64}})-(?P<variant>selkies|novnc)')
+STAGE = re.compile(r'candidate-[0-9]+-[0-9]+-(selkies|novnc)')
+ALIAS = re.compile(rf'(?P<version>{VERSION})-(?P<variant>selkies|novnc)')
 
 
 def classify(record):
@@ -59,7 +60,7 @@ def candidates(records, active, now):
                 by_variant[variant][version].append((updated(record), record))
         else:
             tags = record.get('metadata', {}).get('container', {}).get('tags', [])
-            if any(tag in ('latest', 'kasmvnc', 'novnc') for tag in tags):
+            if any(tag in ('latest', *VARIANTS) for tag in tags):
                 for tag in tags:
                     match = ROLLBACK.fullmatch(tag) or ALIAS.fullmatch(tag)
                     if match:

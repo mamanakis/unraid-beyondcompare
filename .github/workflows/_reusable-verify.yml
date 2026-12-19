@@ -100,7 +100,7 @@ jobs:
 
           python3 .github/ci/lockfile.py validate
           python3 .github/ci/check-workflows.py
-          shellcheck -x --severity=warning scripts/*.sh .github/ci/*.sh
+          shellcheck -x --severity=warning scripts/*.sh .github/ci/*.sh selkies/root/defaults/autostart selkies/root/usr/local/bin/*
           python3 -m unittest discover -s tests -v
 
           python3 -c '
@@ -190,7 +190,7 @@ jobs:
           if [ "$FORCE_FULL" != "true" ] && [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
             CHANGED=$(git diff --name-only --no-renames "$BASE_SHA" "$HEAD_SHA" -- 2>/dev/null || echo "build-lock.json")
-            if ! grep -Eq '^(build-lock\.json$|kasmvnc/|novnc/|\.trivyignore$|\.gitattributes$|\.github/ci/|scripts/sync-beyondcompare-certs\.sh$|\.github/SCOOTER_GPG_FPR$|\.github/workflows/(_reusable-verify|_reusable-publish|ci-pr-verify|cd-release)\.yml$)' <<<"$CHANGED"; then
+            if ! grep -Eq '^(build-lock\.json$|selkies/|novnc/|\.trivyignore$|\.gitattributes$|\.github/ci/|scripts/sync-beyondcompare-certs\.sh$|\.github/SCOOTER_GPG_FPR$|\.github/workflows/(_reusable-verify|_reusable-publish|ci-pr-verify|cd-release)\.yml$)' <<<"$CHANGED"; then
               RUN_DOCKER="false"
               echo "PR modifies docs, templates, or non-build workflows only; static lint & Trivy IaC checks passed."
             fi
@@ -210,50 +210,50 @@ jobs:
             bash .github/ci/resolve-inputs.sh candidate
           fi
 
-      - name: Build and boot the kasmvnc candidate
+      - name: Build and boot the selkies candidate
         if: steps.scope.outputs.run_docker == 'true'
         env:
           BC_VER: ${{ steps.inputs.outputs.bc_version }}
           BC_SHA: ${{ steps.inputs.outputs.bc_deb_sha256 }}
-          BASE_REF: ${{ steps.inputs.outputs.kasmvnc_base_ref }}
+          BASE_REF: ${{ steps.inputs.outputs.selkies_base_ref }}
           GPG_FPR: ${{ steps.inputs.outputs.gpg_fpr }}
         run: |
           set -euo pipefail
-          docker buildx build --platform linux/amd64 --load --tag local/beyondcompare:kasmvnc \
+          docker buildx build --platform linux/amd64 --load --tag local/beyondcompare:selkies \
             --build-arg "BASE_IMAGE=$BASE_REF" --build-arg "SCOOTER_GPG_FPR=$GPG_FPR" \
-            --build-arg "BC_VERSION=$BC_VER" --build-arg "BC_DEB_SHA256=$BC_SHA" ./kasmvnc
-          bash .github/ci/smoke-image.sh local/beyondcompare:kasmvnc kasmvnc "$BC_VER" true
+            --build-arg "BC_VERSION=$BC_VER" --build-arg "BC_DEB_SHA256=$BC_SHA" ./selkies
+          bash .github/ci/smoke-image.sh local/beyondcompare:selkies selkies "$BC_VER"
 
-      - name: Report kasmvnc findings (informational in PRs)
+      - name: Report selkies findings (informational in PRs)
         if: steps.scope.outputs.run_docker == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: 'local/beyondcompare:kasmvnc'
+          image-ref: 'local/beyondcompare:selkies'
           scanners: 'vuln,secret'
           format: 'table'
           trivyignores: '.trivyignore'
           skip-setup-trivy: true
           exit-code: '0'
 
-      - name: Generate kasmvnc SARIF
+      - name: Generate selkies SARIF
         if: steps.scope.outputs.run_docker == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: 'local/beyondcompare:kasmvnc'
+          image-ref: 'local/beyondcompare:selkies'
           scanners: 'vuln,secret'
           format: 'sarif'
-          output: 'trivy-kasmvnc.sarif'
+          output: 'trivy-selkies.sarif'
           trivyignores: '.trivyignore'
           skip-setup-trivy: true
           exit-code: '0'
 
-      - name: Upload kasmvnc SARIF when permitted
+      - name: Upload selkies SARIF when permitted
         if: steps.scope.outputs.run_docker == 'true'
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
-          sarif_file: 'trivy-kasmvnc.sarif'
-          category: 'trivy-kasmvnc'
+          sarif_file: 'trivy-selkies.sarif'
+          category: 'trivy-selkies'
 
       - name: Build and boot the novnc candidate
         if: steps.scope.outputs.run_docker == 'true'

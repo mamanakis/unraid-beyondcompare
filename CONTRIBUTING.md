@@ -37,11 +37,11 @@ Every Pull Request targeting `main` is governed by the **`main-branch-release-ga
 1. **Read-Only `development` Verification (`ci-pr-verify.yml` -> `_reusable-verify.yml`):**
    * Runs automatically on every `pull_request` and `merge_group` with **zero registry write credentials**.
    * **Fast Path (~10s):** PRs touching only documentation, issue/PR templates, or `templates/*.xml` validate XML well-formedness (`xmllint`), template security assertions, `build-lock.json` schema, and Trivy IaC rules without building Docker images.
-   * **Full Build Path:** PRs touching `build-lock.json`, `kasmvnc/**`, `novnc/**`, `.trivyignore`, [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), or shared CI/build scripts and verification/release workflows build both variants locally (`push: false`, `load: true`), verify Scooter Software's GPG key fingerprint + `.deb` SHA-256, run post-build smoke tests, and scan both images with **Aqua Trivy** (PR reports are informational; releases separately gate fixable high/critical vulnerabilities and secrets).
+   * **Full Build Path:** PRs touching `build-lock.json`, `selkies/**`, `novnc/**`, `.trivyignore`, [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), or shared CI/build scripts and verification/release workflows build both variants locally (`push: false`, `load: true`), verify Scooter Software's GPG key fingerprint + `.deb` SHA-256, run post-build smoke tests, and scan both images with **Aqua Trivy** (PR reports are informational; releases separately gate fixable high/critical vulnerabilities and secrets).
    * Must pass the required status check **`PR verification gate`**.
 2. **Code Owner Review & Squash Merge (`CODEOWNERS`):**
    * Linear history is enforced (`Squash and merge`).
-   * Changes touching `/.github/`, `/kasmvnc/Dockerfile`, or `/novnc/Dockerfile` require maintainer review via `.github/CODEOWNERS`.
+   * Changes touching `/.github/`, `/selkies/`, or `/novnc/Dockerfile` require maintainer review via `.github/CODEOWNERS`.
 3. **Post-Merge `release` Publishing (`cd-release.yml` -> `_reusable-publish.yml`):**
    * Workflow-only, template-only, and documentation-only changes do not directly trigger the push workflow. Daily reconciliation may publish when the deployed build inputs have changed.
    * Build-input changes, manual dispatch and scheduled reconciliation can enter the protected `release` environment. Release checks are run against the exact staged OCI digest before promotion.
@@ -55,14 +55,14 @@ All contributions must preserve the following invariants enforced by CI:
 1. **Clean Git Tree (EULA & Secrets):**
    * Never commit proprietary Scooter Software binaries (`.deb`), downloaded vendor icons, `BC5Key.txt` license keys, or credentials/tokens.
    * Keep generic `<your-github-username>` / `@your-github-username` placeholders intact in `templates/*.xml`, `README.md`, and `.github/CODEOWNERS`.
-2. **HTTPS-Only Desktop Surface:**
-   * **KasmVNC (`kasmvnc/Dockerfile`):** Plain HTTP port `3000` must remain stripped from `/defaults/default.conf` and `/custom-cont-init.d/10-disable-http.sh`; only HTTPS `3001` may be exposed.
+2. **HTTPS-Only Published WebUI:**
+   * **Selkies (`selkies/Dockerfile`):** Publish only HTTPS `3001`. Do not publish the base HTTP or backend ports; do not use host networking or publish-all. Preserve the startup credential guard and the unauthenticated/incorrect/correct HTTPS checks.
    * **noVNC (`novnc/Dockerfile`):** `ENV SECURE_CONNECTION="1"` and `ENV VNC_LOCALHOST_ONLY="1"` must remain baked into the image so port `5800` enforces TLS and external raw VNC (`5900`) stays closed.
 3. **Safe Unraid XML Defaults (`templates/*.xml`):**
    * Default comparison mounts (`/storage`, `/storage-2`) must stay **Read-Only (`Mode="ro"`)** with a blank `Default=""` host path so `/mnt/user/` root (and `/mnt/user/appdata`) is never mounted by default.
    * Writable access (`/storage-rw`) must remain optional (`Required="false"`, `Default=""`).
-   * Authentication variables (`PASSWORD` on KasmVNC; `VNC_PASSWORD` on noVNC) must remain `Required="true"` and `Mask="true"`.
-   * Keep `/config` defaults isolated per variant (`/mnt/user/appdata/beyondcompare-kasmvnc` vs. `/mnt/user/appdata/beyondcompare-novnc`).
+   * Authentication variables (`PASSWORD` on Selkies; `VNC_PASSWORD` on noVNC) must remain `Required="true"` and `Mask="true"`.
+   * Keep `/config` defaults isolated per variant (`/mnt/user/appdata/beyondcompare-selkies` vs. `/mnt/user/appdata/beyondcompare-novnc`).
 4. **Cryptographic Build Pinning & Variant Footprint:**
    * Maintain `Signed-By` APT keyring scoping and explicit verification of Scooter Software's 40-character GPG fingerprint from [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR) plus `.deb` SHA-256 verification.
    * Use `--no-install-recommends`, purge build-only tools where appropriate, clean `/var/lib/apt/lists/*`, and avoid adding heavy dependencies to `novnc/Dockerfile` (~300 MB target).
@@ -86,7 +86,8 @@ xmllint --noout templates/*.xml
 # 2. Validate the lock, fingerprint, and regression tests
 python3 .github/ci/lockfile.py validate
 python3 -m unittest discover -s tests -v
-shellcheck -x --severity=warning scripts/*.sh .github/ci/*.sh
+shellcheck -x --severity=warning scripts/*.sh .github/ci/*.sh \
+  selkies/root/defaults/autostart selkies/root/usr/local/bin/*
 
 # 3. Run Trivy IaC / Dockerfile misconfiguration scan (if Trivy is installed)
 trivy config --ignorefile .trivyignore --severity CRITICAL,HIGH,MEDIUM --exit-code 1 .
@@ -96,9 +97,9 @@ python3 .github/ci/check-workflows.py  # requires PyYAML
 actionlint
 
 # 5. Build & smoke-test container variants locally (if editing Dockerfiles or the fingerprint)
-docker build --build-arg SCOOTER_GPG_FPR="$(cat .github/SCOOTER_GPG_FPR)" -t local/beyondcompare:kasmvnc ./kasmvnc
-docker run --rm --entrypoint /bin/bash local/beyondcompare:kasmvnc -ec \
-  'test -x /usr/bin/bcompare && test -x /defaults/autostart && test -x /custom-cont-init.d/10-disable-http.sh'
+docker build --build-arg SCOOTER_GPG_FPR="$(cat .github/SCOOTER_GPG_FPR)" -t local/beyondcompare:selkies ./selkies
+docker run --rm --entrypoint /bin/bash local/beyondcompare:selkies -ec \
+  'test -x /usr/bin/bcompare && test -x /defaults/autostart && test -x /usr/local/bin/bc-selkies-init'
 
 docker build --build-arg SCOOTER_GPG_FPR="$(cat .github/SCOOTER_GPG_FPR)" -t local/beyondcompare:novnc ./novnc
 docker run --rm --entrypoint /bin/sh local/beyondcompare:novnc -ec \
@@ -111,7 +112,7 @@ docker run --rm --entrypoint /bin/sh local/beyondcompare:novnc -ec \
 
 Use concise [Conventional Commits](https://www.conventionalcommits.org/) prefixes so squash-merged history on `main` matches automated bot commits:
 
-* `feat(kasmvnc): ...` / `feat(novnc): ...` — Container capabilities or package additions
+* `feat(selkies): ...` / `feat(novnc): ...` — Container capabilities or package additions
 * `fix(templates): ...` — Unraid DockerMan XML fixes
 * `ci(workflows): ...` / `ci(actions): ...` — GitHub Actions, Trivy, `pinact`, or Dependabot changes
 * `chore(lock): ...` — `build-lock.json` pin updates

@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'build-lock.json'
-      - 'kasmvnc/**'
+      - 'selkies/**'
       - 'novnc/**'
       - '.github/ci/**'
       - '.github/SCOOTER_GPG_FPR'

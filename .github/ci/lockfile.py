@@ -13,7 +13,7 @@ import tempfile
 
 LOCK = Path('build-lock.json')
 ANCHOR = Path('.github/SCOOTER_GPG_FPR')
-VARIANTS = ('kasmvnc', 'novnc')
+VARIANTS = ('selkies', 'novnc')
 DIGEST = r'sha256:[0-9a-f]{64}'
 # Also usable as an OCI tag component; fail explicitly on an upstream naming change.
 VERSION = r'[0-9]+(?:\.[0-9]+)+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?'
@@ -87,12 +87,12 @@ def require_bc5(version):
         raise ValueError(f'expected a Beyond Compare 5 package, got {version!r}; regenerate the pins from the signed BC5 APT index')
 
 
-def candidate(doc, version, sha, kasm, novnc):
+def candidate(doc, version, sha, selkies, novnc):
     require_bc5(version)
     doc = json.loads(json.dumps(doc))
     doc['bootstrapped'] = True
     doc['bcompare'] = {'version': version, 'deb_sha256': sha}
-    for variant, value in zip(VARIANTS, (kasm, novnc)):
+    for variant, value in zip(VARIANTS, (selkies, novnc)):
         doc['variants'][variant]['base_digest'] = value
     return validate(doc)
 
@@ -122,7 +122,7 @@ def main():
         if opt in ('tag', 'inputs'):
             ap.add_argument('variant', choices=VARIANTS)
         if opt in ('candidate', 'update'):
-            for arg in ('version', 'checksum', 'kasm_digest', 'novnc_digest'):
+            for arg in ('version', 'checksum', 'selkies_digest', 'novnc_digest'):
                 ap.add_argument(arg)
     args = parser.parse_args()
     doc = load()
@@ -133,7 +133,7 @@ def main():
         print(doc['variants'][args.variant]['base_image'])
         return
     if args.command in ('candidate', 'update'):
-        proposed = candidate(doc, args.version, args.checksum, args.kasm_digest, args.novnc_digest)
+        proposed = candidate(doc, args.version, args.checksum, args.selkies_digest, args.novnc_digest)
         if args.command == 'candidate':
             for variant in VARIANTS:
                 fields = build_fields(proposed, variant)

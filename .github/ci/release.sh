@@ -5,12 +5,12 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/registry.sh"
 
 mode=${1:?refs, plan, mirror, or promote}
 variant=${VARIANT:?}
-[[ $variant == kasmvnc || $variant == novnc ]]
+[[ $variant == selkies || $variant == novnc ]]
 [[ ${BC_VER:?} =~ ^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]
 [[ ${BUILD_INPUTS:?} =~ ^[0-9a-f]{64}$ ]]
 repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/beyondcompare"
 aliases=("$BC_VER-$variant" "$variant")
-if [[ $variant == kasmvnc ]]; then aliases+=(latest); fi
+if [[ $variant == selkies ]]; then aliases+=(latest); fi
 mirror=${MIRROR_REPO:-}
 if [[ -n $mirror ]]; then [[ $mirror =~ ^docker\.io/[a-z0-9][a-z0-9_-]*/beyondcompare$ ]]; fi
 stage="candidate-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}-$variant"

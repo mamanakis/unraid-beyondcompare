@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [kasmvnc, novnc]
+        variant: [selkies, novnc]
     permissions:
       contents: read
       packages: write
@@ -125,7 +125,7 @@ jobs:
           scanners: vuln
           severity: 'CRITICAL,HIGH'
           ignore-unfixed: true
-          trivyignores: ${{ matrix.variant == 'kasmvnc' && '.github/ci/trivy-kasmvnc-legacy.yaml' || '.trivyignore' }}
+          trivyignores: '.trivyignore'
           exit-code: '1'
 
       - name: Block staging promotion on detected secrets

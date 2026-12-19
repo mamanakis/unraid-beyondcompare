@@ -1,7 +1,7 @@
 #!/bin/bash
-#description=Validate and install a matched TLS pair; verify the certificate served by running Beyond Compare containers.
+#description=Validate and install a matched TLS pair; verify the certificate served by the running BeyondCompare-noVNC container.
 #arrayStarted=true
-#name=Sync BeyondCompare Let's Encrypt Certs
+#name=Sync BeyondCompare-noVNC Let's Encrypt Certs
 
 set -euo pipefail
 
@@ -11,11 +11,6 @@ TLS_HOSTNAME=${TLS_HOSTNAME:-${LE_LIVE_DIR##*/}}
 TLS_CA_FILE=${TLS_CA_FILE:-}
 TLS_MIN_VALIDITY=${TLS_MIN_VALIDITY:-86400}
 TLS_LOCK_DIR=${TLS_LOCK_DIR:-/run/beyondcompare-tls}
-KASM_APPDATA=${KASM_APPDATA:-/mnt/user/appdata/beyondcompare-kasmvnc}
-KASM_CONTAINER=${KASM_CONTAINER:-BeyondCompare}
-KASM_UID=${KASM_UID:-99}
-KASM_GID=${KASM_GID:-100}
-KASM_PORT=${KASM_PORT:-3001}
 NOVNC_APPDATA=${NOVNC_APPDATA:-/mnt/user/appdata/beyondcompare-novnc}
 NOVNC_CONTAINER=${NOVNC_CONTAINER:-BeyondCompare-noVNC}
 NOVNC_UID=${NOVNC_UID:-99}
@@ -74,7 +69,7 @@ make_generation() {
 # Exit statuses: 0 = updated/migrated; 3 = already correct; 1 = failure.
 sync_pair() {
     local chain=$1 key=$2 dest=$3 cert_name=$4 key_name=$5 uid=$6 gid=$7
-    local cert="$3/$4" private="$3/$5" state="$3/.bc-tls-state"
+    local cert="$dest/$cert_name" private="$dest/$key_name" state="$dest/.bc-tls-state"
     local cert_target='.bc-tls-state/current/cert.pem' key_target='.bc-tls-state/current/key.pem'
     local current next previous='' installed=false dir
     [[ $uid =~ ^[1-9][0-9]*$ && $gid =~ ^[0-9]+$ ]] || return 1
@@ -162,14 +157,9 @@ wait_for_cert() {
 }
 
 sync_target() {
-    local mode=$1 container=$2 port=$3 root=$4 uid=$5 gid=$6 dest cert_name key_name status backup='' observed
+    local container=$1 port=$2 root=$3 uid=$4 gid=$5 status backup='' observed
     [[ -d $root ]] || return 0
-    if [[ $mode == kasm ]]; then
-        dest="$root/ssl"; cert_name=cert.pem; key_name=cert.key
-    else
-        dest="$root/certs"; cert_name=web-fullchain.pem; key_name=web-privkey.pem
-    fi
-    if backup=$(sync_pair "$snapshot/chain" "$snapshot/key" "$dest" "$cert_name" "$key_name" "$uid" "$gid"); then
+    if backup=$(sync_pair "$snapshot/chain" "$snapshot/key" "$root/certs" web-fullchain.pem web-privkey.pem "$uid" "$gid"); then
         printf 'Installed a verified TLS pair for %s.\n' "$container"
     else
         status=$?
@@ -181,13 +171,7 @@ sync_target() {
     if ! grep -Fxq -- "$container" <<<"$running"; then
         printf '%s is stopped or absent; installed files will be used on startup.\n' "$container"
     elif ! observed=$(served_fingerprint "$container" "$port") || [[ $observed != "$expected" ]]; then
-        if [[ $mode == kasm ]]; then
-            if ! docker exec "$container" nginx -t || ! docker exec "$container" nginx -s reload ||
-               ! wait_for_cert "$container" "$port" "$expected" 15; then
-                notify_unraid alert 'NGINX did not serve the renewed cert' "$container will retry on the next run. No restart was attempted. Backup: ${backup:-none created this run}."
-                return 1
-            fi
-        elif ! wait_for_cert "$container" "$port" "$expected" "$NOVNC_RELOAD_WAIT"; then
+        if ! wait_for_cert "$container" "$port" "$expected" "$NOVNC_RELOAD_WAIT"; then
             notify_unraid alert 'noVNC did not serve the renewed cert' "Check certificate monitoring on $container; the next sync rechecks the served cert. Backup: ${backup:-none created this run}."
             return 1
         fi
@@ -200,12 +184,12 @@ main() {
     local snapshot running expected rc=0 lock_owner
     # Restrict this host operator tool to trusted, non-symlink AppData and lock locations.
     umask 077
-    if [[ ! -d $KASM_APPDATA && ! -d $NOVNC_APPDATA ]]; then
+    if [[ ! -d $NOVNC_APPDATA ]]; then
         echo 'No configured Beyond Compare AppData directories; nothing to sync.'
         return
     fi
     [[ -n $TLS_HOSTNAME && $TLS_MIN_VALIDITY =~ ^[0-9]+$ && $NOVNC_RELOAD_WAIT =~ ^[0-9]+$ &&
-       $KASM_PORT =~ ^[0-9]+$ && $NOVNC_PORT =~ ^[0-9]+$ && ! -L $TLS_LOCK_DIR ]] || return 1
+       $NOVNC_PORT =~ ^[0-9]+$ && ! -L $TLS_LOCK_DIR ]] || return 1
     if [[ ! -d $TLS_LOCK_DIR ]]; then mkdir -m 0700 -- "$TLS_LOCK_DIR"; fi
     lock_owner=$(stat -c '%u:%a' -- "$TLS_LOCK_DIR")
     [[ $lock_owner == "$EUID:700" && ! -L $TLS_LOCK_DIR/sync.lock ]] || return 1
@@ -223,8 +207,7 @@ main() {
             exit 1
         fi
         expected=$(openssl x509 -in "$snapshot/leaf" -noout -fingerprint -sha256)
-        sync_target kasm "$KASM_CONTAINER" "$KASM_PORT" "$KASM_APPDATA" "$KASM_UID" "$KASM_GID" || rc=1
-        sync_target novnc "$NOVNC_CONTAINER" "$NOVNC_PORT" "$NOVNC_APPDATA" "$NOVNC_UID" "$NOVNC_GID" || rc=1
+        sync_target "$NOVNC_CONTAINER" "$NOVNC_PORT" "$NOVNC_APPDATA" "$NOVNC_UID" "$NOVNC_GID" || rc=1
         exit "$rc"
     )
 }

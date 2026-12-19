@@ -1,0 +1,4 @@
+#!/bin/sh
+# Beyond Compare uses Qt's X11 backend; this also works via XWayland.
+export QT_QPA_PLATFORM=xcb
+exec /usr/bin/bcompare

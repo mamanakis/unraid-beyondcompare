@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,8 +96,57 @@ class LockTests(unittest.TestCase):
     def test_release_input_key_changes_when_checksum_does(self):
         # Subprocess is inert: isolate the manifest contribution from repository setup.
         with patch.object(lock.subprocess, 'check_output', return_value=b'tree'):
-            self.assertNotEqual(lock.content_key({'bc_deb_sha256': '1' * 64}, 'kasmvnc'),
-                                lock.content_key({'bc_deb_sha256': '2' * 64}, 'kasmvnc'))
+            self.assertNotEqual(lock.content_key({'bc_deb_sha256': '1' * 64}, 'selkies'),
+                                lock.content_key({'bc_deb_sha256': '2' * 64}, 'selkies'))
+
+
+class SelkiesMigrationTests(unittest.TestCase):
+    def test_base_image_is_consistent_with_lock_and_path(self):
+        doc = json.loads((ROOT / 'build-lock.json').read_text())
+        self.assertEqual(set(doc['variants']), {'selkies', 'novnc'})
+        base = 'ghcr.io/linuxserver/baseimage-selkies:debiantrixie'
+        self.assertEqual(doc['variants']['selkies']['base_image'], base)
+        self.assertIn('ARG BASE_IMAGE=' + base, (ROOT / 'selkies/Dockerfile').read_text())
+        self.assertFalse((ROOT / 'kasmvnc/Dockerfile').exists())
+
+    def test_default_template_only_publishes_https(self):
+        template = ET.parse(ROOT / 'templates/unraid-dockerMan-template.xml').getroot()
+        fields = {item.get('Target'): item for item in template.findall('Config')}
+        self.assertEqual(template.findtext('Network'), 'bridge')
+        self.assertEqual(template.findtext('Privileged'), 'false')
+        self.assertEqual(template.findtext('WebUI'), 'https://[IP]:[PORT:3001]')
+        self.assertEqual({k for k, v in fields.items() if v.get('Type') == 'Port'}, {'3001'})
+        self.assertNotIn('-P', template.findtext('ExtraParams'))
+        self.assertEqual(fields['PASSWORD'].get('Required'), 'true')
+        self.assertEqual(fields['PASSWORD'].get('Mask'), 'true')
+        self.assertEqual(fields['/config'].text, '/mnt/user/appdata/beyondcompare-selkies')
+        for target in ('/storage', '/storage-2'):
+            self.assertEqual(fields[target].get('Mode'), 'ro')
+            self.assertEqual(fields[target].get('Default'), '')
+        self.assertEqual(fields['/storage-rw'].get('Required'), 'false')
+
+    def test_entrypoint_blocks_missing_password_and_invalid_username(self):
+        script = ROOT / 'selkies/root/usr/local/bin/bc-selkies-init'
+        # Stand in for /init; exercise the guard without booting any service.
+        body = script.read_text().replace('exec /init "$@"', 'printf "%s\\n" "$@"')
+        for user, password, valid in [('bcadmin', '', False), ('bcadmin', 'abc', False),
+                                      ('bad:user', 'fixture-secret', False),
+                                      ('bcadmin', 'fixture-secret', True)]:
+            with self.subTest(user=user, valid=valid):
+                result = subprocess.run(['/bin/sh', '-c', body, 'fixture', 'one argument'],
+                                        env=dict(os.environ, CUSTOM_USER=user, PASSWORD=password),
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0 if valid else 1)
+                self.assertEqual(result.stdout, 'one argument\n' if valid else '')
+                self.assertNotIn('fixture-secret', result.stderr)
+
+    def test_retired_tags_do_not_enter_automatic_pruning(self):
+        records = []
+        for version in (1, 2, 3, 4):
+            tag = f'5.{version}-abc1234-kasmvnc'
+            records.append({'id': version, 'updated_at': '2020-01-01T00:00:00Z',
+                            'metadata': {'container': {'tags': [tag]}}})
+        self.assertFalse(prune.candidates(records, '5.9', dt.datetime.now(dt.timezone.utc)))
 
 
 class PackageTests(unittest.TestCase):
@@ -153,16 +203,16 @@ class RetentionTests(unittest.TestCase):
         def record(num, tags, year=2020, day=1):
             return dict(id=num, updated_at=f'{year}-01-{day:02d}T00:00:00Z', metadata={'container': {'tags': tags}})
 
-        rows = [record(1, ['5.1-abc1234-kasmvnc'], day=1),
-                record(2, ['5.2-abc1235-kasmvnc'], day=4),
-                record(3, ['5.3-abc1236-kasmvnc'], day=5),
-                record(4, ['5.3-abc1237-kasmvnc'], day=6),
-                record(5, ['5.4-kasmvnc', 'kasmvnc']),
-                record(6, ['5.4-abc1238-kasmvnc']),
-                record(7, ['5.5-abc1239-kasmvnc']),
+        rows = [record(1, ['5.1-abc1234-selkies'], day=1),
+                record(2, ['5.2-abc1235-selkies'], day=4),
+                record(3, ['5.3-abc1236-selkies'], day=5),
+                record(4, ['5.3-abc1237-selkies'], day=6),
+                record(5, ['5.4-selkies', 'selkies']),
+                record(6, ['5.4-abc1238-selkies']),
+                record(7, ['5.5-abc1239-selkies']),
                 record(8, ['candidate-12-1-novnc']),
-                record(9, ['5.0-' + 'a' * 64 + '-kasmvnc', 'candidate-12-2-kasmvnc']),
-                record(10, ['5.0-abc1240-kasmvnc', 'keep-me']),
+                record(9, ['5.0-' + 'a' * 64 + '-selkies', 'candidate-12-2-selkies']),
+                record(10, ['5.0-abc1240-selkies', 'keep-me']),
                 record(11, ['5.0-abc1241-novnc'], year=2026)]
         now = dt.datetime(2026, 6, 15, tzinfo=dt.timezone.utc)
         self.assertEqual({r['id'] for _, _, r in prune.candidates(rows, '5.5', now)}, {1, 9})

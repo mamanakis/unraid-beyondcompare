@@ -7,9 +7,10 @@ Security updates are applied continuously to the `main` branch and published to 
 | Variant / Artifact | Tag / Branch | Supported | Notes |
 |---|---|---|---|
 | **Repository Build Chain & Templates** | `main` | ✅ Yes | Active `Dockerfile`s, GitHub Actions workflows, `build-lock.json`, and `templates/*.xml` |
-| **Beyond Compare 5 — KasmVNC** | `:latest`, `:kasmvnc`, `:<active-5.x>-kasmvnc` | ✅ Yes | Rebuilt automatically on Beyond Compare `5.x` or `linuxserver/baseimage-kasmvnc:ubuntunoble` updates |
+| **Beyond Compare 5 — Selkies** | `:latest`, `:selkies`, `:<active-5.x>-selkies` | ✅ Yes | Rebuilt automatically on Beyond Compare `5.x` or `linuxserver/baseimage-selkies:debiantrixie` updates |
 | **Beyond Compare 5 — noVNC** | `:novnc`, `:<active-5.x>-novnc` | ✅ Yes | Rebuilt automatically on Beyond Compare `5.x` or `jlesage/baseimage-gui:ubuntu-24.04-v4` updates |
-| **Immutable Historical Rollback Tags** | `:<ver>-<git_sha>-(kasmvnc\|novnc)` | ⚠️ Rollback Only | Retained up to 365 days for deterministic rollback; **not** rebuilt with new OS/base-image patches |
+| **Retired KasmVNC** | `:kasmvnc`, `:<version>-kasmvnc` | Rollback only | Not rebuilt, promoted, or pruned by the new pipeline |
+| **Immutable Historical Rollback Tags** | `:<ver>-<image-digest>-<variant>` (including legacy commit-SHA tags) | ⚠️ Rollback Only | Eligible for pruning after at least 365 days, subject to retention protections; **not** rebuilt with new OS/base-image patches |
 | **Beyond Compare 4.x and older** | `< 5.0` | ❌ No | End of support in this build chain |
 
 ---
@@ -17,15 +18,15 @@ Security updates are applied continuously to the `main` branch and published to 
 ## Scope of This Policy
 
 ### In Scope (Report to This Repository)
-* Container hardening regressions in `kasmvnc/Dockerfile`, `novnc/Dockerfile`, or startup scripts (`/custom-cont-init.d/10-disable-http.sh`, `/startapp.sh`)—such as unintended plain-HTTP exposure or privilege-drop failures.
+* Container hardening regressions in `selkies/Dockerfile`, `novnc/Dockerfile`, or startup scripts (`/usr/local/bin/bc-selkies-init`, `/startapp.sh`)—such as unintended plain-HTTP exposure or privilege-drop failures.
 * Unsafe defaults in `templates/unraid-dockerMan-template.xml` or `templates/unraid-dockerMan-template-novnc.xml` (e.g., overly broad volume mounts, missing authentication flags, or exposed unencrypted ports).
 * CI/CD supply-chain weaknesses in `.github/workflows/*.yml`, `.github/dependabot.yml`, `.pinact.yaml`, or `build-lock.json` verification (GPG fingerprint checking, `.deb` SHA-256 validation, script injection, or excessive token permissions).
 * Certificate handling bugs in the Unraid Let's Encrypt certificate sync helper script.
 
 ### Out of Scope / Upstream Components
 * **Beyond Compare 5 Application Binary (`bcompare`):** Beyond Compare is proprietary software developed by [Scooter Software](https://www.scootersoftware.com/). Report vulnerabilities in the `bcompare` application itself directly to Scooter Software (`support@scootersoftware.com`). Once an updated `.deb` is published to Scooter Software's signed APT repository, `update-lockfile.yml` ingests it automatically.
-* **Unfixed Upstream Ubuntu / Base-Image CVEs:** Upstream OS packages in `ghcr.io/linuxserver/baseimage-kasmvnc` and `jlesage/baseimage-gui` are scanned on every build with **Aqua Trivy** (`CRITICAL`/`HIGH`, `vuln,secret`). Upstream CVEs awaiting canonical Ubuntu or base-image patches are ingested automatically as soon as upstream base digests update.
-* **Direct WAN Exposure Without VPN / Reverse Proxy Auth:** Built-in KasmVNC HTTP Basic Auth (`PASSWORD`) and `jlesage` RFB/VNC password authentication (`VNC_PASSWORD`, truncated to 8 characters by the VNC protocol) are designed strictly for **trusted home-LAN defense-in-depth**. Exposing ports `3001` or `5800` directly to the public internet without WireGuard/Tailscale VPN or an MFA-authenticated HTTPS reverse proxy (e.g., Authelia, Authentik, Pangolin) is an unsupported deployment configuration.
+* **Unfixed Upstream Debian / Ubuntu Base-Image CVEs:** Upstream OS packages in `ghcr.io/linuxserver/baseimage-selkies` and `jlesage/baseimage-gui` are scanned on every build with **Aqua Trivy** (`CRITICAL`/`HIGH`, `vuln,secret`). Upstream CVEs awaiting Debian, Ubuntu or base-image patches are ingested automatically as soon as upstream base digests update.
+* **Direct WAN Exposure Without VPN / Reverse Proxy Auth:** Built-in Selkies HTTP Basic Auth (`PASSWORD`) and `jlesage` RFB/VNC password authentication (`VNC_PASSWORD`, truncated to 8 characters by the VNC protocol) are designed strictly for **trusted home-LAN defense-in-depth**. Exposing ports `3001` or `5800` directly to the public internet without WireGuard/Tailscale VPN or an MFA-authenticated HTTPS reverse proxy (e.g., Authelia, Authentik, Pangolin) is an unsupported deployment configuration.
 
 ---
 
@@ -36,7 +37,7 @@ Security updates are applied continuously to the `main` branch and published to 
 ### How to Submit a Report
 1. Navigate to this repository's **[Security Advisories](../../security/advisories/new)** page and click **Report a vulnerability** to open a confidential GitHub Private Vulnerability Report.
 2. Include as much of the following detail as possible to help reproduce and triage the issue quickly:
-   * Affected file(s), workflow(s), Unraid XML template, or container variant (`kasmvnc` vs. `novnc`).
+   * Affected file(s), workflow(s), Unraid XML template, or container variant (`selkies` vs. `novnc`).
    * Step-by-step reproduction instructions or proof-of-concept configuration.
    * Concrete security impact (e.g., authentication bypass, unintended host filesystem write access, CI privilege escalation, or signature verification bypass).
    * Suggested remediation, if you already have one in mind.
@@ -54,7 +55,7 @@ Security updates are applied continuously to the `main` branch and published to 
 
 Consumers deploying this repository can rely on and independently verify the following controls:
 
-1. **HTTPS-Only Container Listeners:** Plain HTTP (`3000` on KasmVNC; unencrypted `5800` and external raw VNC `5900` on noVNC) is checked with both images booted under their supported defaults. The Unraid templates and Docker examples must supply the variant password and retain the secure networking settings. Do not expose test staging tags or override the TLS and loopback controls.
+1. **HTTPS-Only Published WebUI:** Publish only `3001` for Selkies or `5800` for noVNC. Selkies may retain an internal HTTP listener on `3000` from its base image; do not publish it or use host, `macvlan`, or `ipvlan` networking. Use a dedicated bridge if other containers are untrusted, and do not enable direct routing to container addresses. CI checks that Selkies refuses missing credentials, requires HTTPS Basic Auth, and does not expose the internal streaming backend on `8082`. The noVNC runtime check continues to require TLS and block raw VNC on `5900`. Do not deploy test staging tags.
 2. **Cryptographically Locked Inputs:**
    * **Scooter Software APT Signing Key Fingerprint:** Pinned in the code-owner-protected [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR). The downloaded key is verified against that fingerprint before export to the APT keyring scoped by `Signed-By` (`/etc/apt/keyrings/scootersoftware.gpg`).
    * **Package & Base Integrity:** Exact `bcompare` version, `.deb` SHA-256 checksum, and upstream base-image `@sha256` digests are locked in `build-lock.json`. The package must match the lock before installation; the release smoke test checks the installed version and exercises the actual staged digest.
