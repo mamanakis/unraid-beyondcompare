@@ -7,7 +7,8 @@ ARG SCOOTER_GPG_FPR=""
 # Enforce TLS on port 5800 and block unauthenticated external raw VNC (5900) by default
 ENV APP_NAME="Beyond Compare 5" \
     SECURE_CONNECTION="1" \
-    VNC_LOCALHOST_ONLY="1"
+    VNC_LOCALHOST_ONLY="1" \
+    VNC_LISTENING_PORT="-1"
 
 RUN set -eux && \
     if [ -z "${SCOOTER_GPG_FPR:-}" ]; then \
