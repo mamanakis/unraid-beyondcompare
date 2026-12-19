@@ -111,6 +111,15 @@ printf 'Plain HTTP probe: curl_exit=%q status=%q redirect=%q\n' \
 
 case "$plain_rc:$http_status" in
     0:400|0:426|7:000|52:000|56:000) ;;
+    1:000)
+        # A TLS alert has no HTTP status line, but neither does a real HTTP/0.9
+        # response. Accept curl exit 1 only with independent TLS-alert evidence.
+        [[ $variant == selkies ]] || {
+            echo 'Unexpected response to plain HTTP on the HTTPS port.' >&2
+            exit 1
+        }
+        python3 .github/ci/check-plain-http-tls-alert.py "${address##*:}"
+        ;;
     0:301|0:302|0:303|0:307|0:308)
         [[ $redirect == "$url"* ]] || {
             echo 'Expected a redirect to HTTPS on the same host and port.' >&2

@@ -1,0 +1,153 @@
+diff --git a/.github/ci/check-plain-http-tls-alert.py b/.github/ci/check-plain-http-tls-alert.py
+new file mode 100644
+index 0000000..b4d3915
+--- /dev/null
++++ b/.github/ci/check-plain-http-tls-alert.py
+@@ -0,0 +1,68 @@
++"""Classify a plain HTTP request rejected by the disposable container's TLS listener."""
++
++import argparse
++import socket
++import sys
++from time import monotonic
++
++
++ALERT_SIZE = 7  # 5-byte TLS record header plus a 2-byte alert.
++
++
++def is_fatal_alert(data):
++    return (
++        len(data) == ALERT_SIZE
++        and data[:2] == b'\x15\x03'   # Alert content type and TLS major version.
++        and data[2] in (1, 2, 3)      # TLS record-layer version, not negotiated TLS version.
++        and data[3:6] == b'\x00\x02\x02'  # Payload length 2; fatal level.
++        and data[6] != 0              # Not close_notify.
++    )
++
++
++def probe(port, timeout=5):
++    deadline = monotonic() + timeout
++    request = (
++        f'GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
++        'Accept: */*\r\nConnection: close\r\n\r\n'
++    ).encode('ascii')
++    reply = bytearray()
++    with socket.create_connection(('127.0.0.1', port), timeout=timeout) as sock:
++        sock.sendall(request)
++        # Read at most one record plus one byte. A complete alert must be the
++        # whole reply; an alert prefix alone is not enough to pass the check.
++        while len(reply) <= ALERT_SIZE:
++            remaining = deadline - monotonic()
++            if remaining <= 0:
++                raise TimeoutError('did not receive a complete TLS rejection before timeout')
++            sock.settimeout(remaining)
++            try:
++                chunk = sock.recv(ALERT_SIZE + 1 - len(reply))
++            except ConnectionResetError:
++                break  # Accept a reset only if the complete alert was already received.
++            if not chunk:
++                break
++            reply.extend(chunk)
++    return bytes(reply)
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('port', type=int, help='published test port on 127.0.0.1')
++    args = parser.parse_args()
++    if not 1 <= args.port <= 65535:
++        parser.error('port must be between 1 and 65535')
++    try:
++        data = probe(args.port)
++    except OSError as exc:
++        print(f'Could not confirm a TLS alert on the HTTPS port: {exc}', file=sys.stderr)
++        return 1
++    if not is_fatal_alert(data):
++        print(f'Unexpected reply to plaintext HTTP (first {len(data)} bytes in hex: '
++              f'{data.hex() or "none"}); expected only a fatal TLS alert.', file=sys.stderr)
++        return 1
++    print('Plaintext HTTP was rejected with a fatal TLS alert.')
++    return 0
++
++
++if __name__ == '__main__':
++    raise SystemExit(main())
+diff --git a/.github/ci/smoke-image.sh b/.github/ci/smoke-image.sh
+index c7148a8..3c59381 100755
+--- a/.github/ci/smoke-image.sh
++++ b/.github/ci/smoke-image.sh
+@@ -111,6 +111,15 @@ printf 'Plain HTTP probe: curl_exit=%q status=%q redirect=%q\n' \
+ 
+ case "$plain_rc:$http_status" in
+     0:400|0:426|7:000|52:000|56:000) ;;
++    1:000)
++        # A TLS alert has no HTTP status line, but neither does a real HTTP/0.9
++        # response. Accept curl exit 1 only with independent TLS-alert evidence.
++        [[ $variant == selkies ]] || {
++            echo 'Unexpected response to plain HTTP on the HTTPS port.' >&2
++            exit 1
++        }
++        python3 .github/ci/check-plain-http-tls-alert.py "${address##*:}"
++        ;;
+     0:301|0:302|0:303|0:307|0:308)
+         [[ $redirect == "$url"* ]] || {
+             echo 'Expected a redirect to HTTPS on the same host and port.' >&2
+diff --git a/tests/test_selkies_plain_http.py b/tests/test_selkies_plain_http.py
+new file mode 100644
+index 0000000..dc57602
+--- /dev/null
++++ b/tests/test_selkies_plain_http.py
+@@ -0,0 +1,53 @@
++"""Regression tests for the Selkies smoke-test exception (no Docker or network)."""
++
++import importlib.util
++from pathlib import Path
++import unittest
++from unittest.mock import patch
++
++
++ROOT = Path(__file__).resolve().parents[1]
++SPEC = importlib.util.spec_from_file_location(
++    'tls_alert', ROOT / '.github/ci/check-plain-http-tls-alert.py'
++)
++tls_alert = importlib.util.module_from_spec(SPEC)
++SPEC.loader.exec_module(tls_alert)
++ALERT = bytes.fromhex('15 03 03 00 02 02 32')  # TLS alert, fatal decode_error.
++
++
++class SelkiesPlainHTTPTests(unittest.TestCase):
++    def test_only_a_complete_fatal_alert_is_accepted(self):
++        self.assertTrue(tls_alert.is_fatal_alert(ALERT))
++        for reply in (
++            b'', ALERT[:-1], ALERT + b'\n', b'HTTP/1.', b'<html>!',
++            bytes.fromhex('17 03 03 00 02 02 32'),  # Application data, not an alert.
++            bytes.fromhex('15 03 03 00 02 01 00'),  # Warning close_notify.
++        ):
++            with self.subTest(reply=reply):
++                self.assertFalse(tls_alert.is_fatal_alert(reply))
++
++    def test_probe_reads_fragmented_alert_on_loopback(self):
++        with patch.object(tls_alert.socket, 'create_connection') as connect:
++            sock = connect.return_value.__enter__.return_value
++            sock.recv.side_effect = [ALERT[:3], ALERT[3:], b'']
++            self.assertEqual(tls_alert.probe(12345), ALERT)
++            connect.assert_called_once_with(('127.0.0.1', 12345), timeout=5)
++            self.assertIn(b'GET / HTTP/1.1\r\n', sock.sendall.call_args.args[0])
++            self.assertNotIn(b'Authorization:', sock.sendall.call_args.args[0])
++
++    def test_probe_bounds_data_and_rejects_trailing_bytes(self):
++        with patch.object(tls_alert.socket, 'create_connection') as connect:
++            sock = connect.return_value.__enter__.return_value
++            sock.recv.side_effect = [ALERT, b'<']
++            self.assertFalse(tls_alert.is_fatal_alert(tls_alert.probe(12345)))
++            self.assertEqual([c.args for c in sock.recv.call_args_list], [(8,), (1,)])
++
++    def test_reset_after_full_alert_does_not_discard_it(self):
++        with patch.object(tls_alert.socket, 'create_connection') as connect:
++            sock = connect.return_value.__enter__.return_value
++            sock.recv.side_effect = [ALERT, ConnectionResetError()]
++            self.assertEqual(tls_alert.probe(12345), ALERT)
++
++
++if __name__ == '__main__':
++    unittest.main()
