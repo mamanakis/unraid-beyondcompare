@@ -30,8 +30,8 @@ def check(path):
                             pass
                         elif not PIN.fullmatch(ref) or not COMMENT.search(lines[line - 1][val.end_mark.column:]):
                             errors.append((line, f'{ref}: use an immutable full SHA and a # vX.Y.Z comment'))
-                        elif ref.startswith('sigstore/cosign-installer@') and not re.search(r'#\s+v3\.', lines[line - 1][val.end_mark.column:]):
-                            errors.append((line, 'cosign-installer must stay on the v3 release line'))
+                        elif ref.startswith('sigstore/cosign-installer@') and not re.search(r'#\s+v4\.', lines[line - 1][val.end_mark.column:]):
+                            errors.append((line, 'cosign-installer must stay on the v4 release line'))
                     if key.value == 'run' and ('$' + '{{') in val.value:
                         errors.append((line, 'Bind GitHub expressions via env:, not inside run:'))
                 visit(val)
