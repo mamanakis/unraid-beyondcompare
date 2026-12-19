@@ -80,16 +80,15 @@ else
     python3 .github/ci/vnc-auth-check.py "$cid"
 fi
 phase='verify the HTTPS port does not serve the app over plain HTTP'
-# NGINX may respond 400 to plain HTTP on its TLS port. It must not serve the application.
 plain_rc=0
 plain=$(curl -q --noproxy '*' -sS --max-time 5 -o /dev/null \
-    -w '%{http_code}\t%{redirect_url}' "http://$address/") || plain_rc=$?
-IFS=$'\t' read -r status redirect <<< "$plain"
+    -w '%{http_code}|%{redirect_url}' "http://$address/") || plain_rc=$?
+IFS='|' read -r http_status redirect <<< "$plain"
 
-printf 'Plain HTTP probe: curl_exit=%s status=%s redirect=%q\n' \
-    "$plain_rc" "$status" "$redirect"
+printf 'Plain HTTP probe: curl_exit=%q status=%q redirect=%q\n' \
+    "$plain_rc" "$http_status" "$redirect"
 
-case "$plain_rc:$status" in
+case "$plain_rc:$http_status" in
     0:400|0:426|7:000|52:000|56:000) ;;
     0:301|0:302|0:303|0:307|0:308)
         [[ $redirect == "$url"* ]] || {
@@ -102,7 +101,8 @@ case "$plain_rc:$status" in
         exit 1
         ;;
 esac
-[[ -z $plain || $plain == 000 || $plain == 400 || $plain == 426 ]]
+echo 'Plain HTTP check passed.'
+phase='verify TLS certificate rotation'
 
 if [[ $rotate == true ]]; then
     phase='rotate and verify the serving certificate'
