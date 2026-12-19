@@ -1,18 +1,18 @@
 {
-  "bootstrapped": false,
-  "updated_at": "2026-12-19T03:07:49Z",
+  "bootstrapped": true,
+  "updated_at": "2026-12-19T05:03:04Z",
   "bcompare": {
-    "version": "",
-    "deb_sha256": ""
+    "version": "5.2.8-33052",
+    "deb_sha256": "69197868428432b61e254277ca2c627f3b03e54b8c48c655b2d30205e7f0791b"
   },
   "variants": {
     "selkies": {
       "base_image": "ghcr.io/linuxserver/baseimage-selkies:debiantrixie",
-      "base_digest": ""
+      "base_digest": "sha256:eb20152fcf002a3dcbe1af86277b42af9c03d6fad31d03666dac63ec793b4103"
     },
     "novnc": {
       "base_image": "jlesage/baseimage-gui:ubuntu-24.04-v4",
-      "base_digest": ""
+      "base_digest": "sha256:de10bc7521db2d473042ca3d1b00fe38bc5081066f27ade57e6bc797bed55373"
     }
   }
 }
