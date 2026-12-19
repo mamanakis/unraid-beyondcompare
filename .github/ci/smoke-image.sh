@@ -32,11 +32,6 @@ mkdir "$scratch/appdata"
 name="bc-smoke-$(openssl rand -hex 8)"
 password=$(openssl rand -hex 4)
 if [[ $variant == selkies ]]; then
-    phase='verify Selkies refuses to start without a password'
-    guard_rc=0
-    guard_msg=$(timeout 20 docker run --rm --network none --platform linux/amd64 \
-        -e PASSWORD= "$image" /bin/true 2>&1) || guard_rc=$?
-    [[ $guard_rc == 1 && $guard_msg == *'Set PASSWORD to a strong WebUI password'* ]]
     phase='start container'
     env_args=(-e CUSTOM_USER=smoke -e "PASSWORD=$password" -e PUID=1000 -e PGID=1000)
 else

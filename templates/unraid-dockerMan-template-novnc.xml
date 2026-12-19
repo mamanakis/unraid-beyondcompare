@@ -14,7 +14,7 @@
 
   <Config Name="WebUI HTTPS Port" Target="5800" Default="5800" Mode="tcp" Description="noVNC HTTPS WebUI Port (TLS enforced via SECURE_CONNECTION=1)" Type="Port" Display="always" Required="true" Mask="false">5800</Config>
   <Config Name="Secure HTTPS Connection" Target="SECURE_CONNECTION" Default="1" Mode="" Description="Enforce HTTPS TLS on port 5800 (keep set to 1)" Type="Variable" Display="advanced" Required="true" Mask="false">1</Config>
-  <Config Name="VNC Password" Target="VNC_PASSWORD" Default="" Mode="" Description="Required: Set an 8-character password for noVNC WebUI LAN access" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="VNC Password" Target="VNC_PASSWORD" Default="" Mode="" Description="Optional: Set an 8-character password for noVNC WebUI LAN access (leave blank to disable password auth)" Type="Variable" Display="always" Required="false" Mask="true"/>
   <Config Name="Primary Compare Share (Read-Only)" Target="/storage" Default="" Mode="ro" Description="Required: Select a specific Unraid share to compare Read-Only (e.g., /mnt/user/media/ — avoid mounting /mnt/user/ root so appdata stays isolated)" Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Secondary Compare Share (Optional, Read-Only)" Target="/storage-2" Default="" Mode="ro" Description="Optional: Select a second Unraid share for side-by-side Read-Only comparison" Type="Path" Display="always" Required="false" Mask="false"/>
   <Config Name="Writable Sync Target (Optional)" Target="/storage-rw" Default="" Mode="rw" Description="Optional: Scope a specific destination share (e.g., /mnt/user/backups/) with Read/Write access when syncing or merging files" Type="Path" Display="always" Required="false" Mask="false"/>

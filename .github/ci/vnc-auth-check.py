@@ -8,10 +8,38 @@ import os
 import select
 import subprocess
 import sys
+import threading
 import time
 
 
+def _read_exact_windows(stream, count, timeout=6):
+    result = bytearray()
+    error = []
+
+    def reader():
+        try:
+            while len(result) < count:
+                chunk = os.read(stream.fileno(), count - len(result))
+                if not chunk:
+                    error.append(RuntimeError('local RFB service closed the connection'))
+                    return
+                result.extend(chunk)
+        except OSError as exc:
+            error.append(exc)
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    thread.join(timeout)
+    if thread.is_alive():
+        raise RuntimeError('timed out reading local RFB security capabilities')
+    if error:
+        raise error[0]
+    return bytes(result)
+
+
 def read_exact(stream, count):
+    if os.name == 'nt':
+        return _read_exact_windows(stream, count)
     data = b''
     end = time.monotonic() + 6
     while len(data) < count:
