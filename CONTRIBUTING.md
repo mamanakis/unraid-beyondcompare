@@ -8,9 +8,14 @@ Thank you for helping improve this container build chain, Unraid templates, and 
 
 ---
 
-## 🧭 Forking & Branch Strategy
+## 🧭 Two Ways People Use Forks of This Repository
 
-If you are contributing changes upstream—especially if you also run a personalized self-hosted fork on your own `main` branch—always create feature branches directly from `upstream/main` so fork-specific edits (such as custom usernames in `CODEOWNERS`, `README.md`, or `templates/*.xml`, or fork-specific `build-lock.json` timestamps) are **not** included in your PR:
+| Goal | Recommended Branch Strategy |
+|---|---|
+| **1. Running Your Own Private `ghcr.io` Build Chain** | Follow [`README.md`](README.md) on your fork's `main` branch (configure `development` & `release` environments, `main-branch-release-gate` ruleset, `AUTOMERGE_PAT`, and run **Update Build Lockfile**). |
+| **2. Submitting an Upstream Pull Request** | Create a clean feature branch directly from `upstream/main` so personal edits to `@<your-github-username>` in `CODEOWNERS`, `README.md`, or `templates/*.xml` (and fork-specific `build-lock.json` timestamps) are **not** included in your PR. |
+
+### Keeping a Personal Fork Clean for Upstream PRs
 
 ```bash
 # 1. Clone your fork and add the upstream repository remote
@@ -39,7 +44,7 @@ Every Pull Request targeting `main` is governed by the **`main-branch-release-ga
    * Changes touching `/.github/`, `/kasmvnc/Dockerfile`, or `/novnc/Dockerfile` require maintainer review via `.github/CODEOWNERS`.
 3. **Post-Merge `release` Publishing (`cd-release.yml` -> `_reusable-publish.yml`):**
    * Workflow-only, template-only, and documentation-only changes do not directly trigger the push workflow. Daily reconciliation may publish when the deployed build inputs have changed.
-   * Build-input changes, manual dispatch, and scheduled reconciliation can enter the protected `release` environment. Release checks are run against the exact staged OCI digest before promotion.
+   * Build-input changes, manual dispatch and scheduled reconciliation can enter the protected `release` environment. Release checks are run against the exact staged OCI digest before promotion.
 
 ---
 
@@ -49,7 +54,7 @@ All contributions must preserve the following invariants enforced by CI:
 
 1. **Clean Git Tree (EULA & Secrets):**
    * Never commit proprietary Scooter Software binaries (`.deb`), downloaded vendor icons, `BC5Key.txt` license keys, or credentials/tokens.
-   * Keep upstream `mamanakis` references intact in `templates/*.xml`, `README.md`, and `.github/CODEOWNERS`—do not commit fork-specific usernames in upstream PRs.
+   * Keep generic `<your-github-username>` / `@your-github-username` placeholders intact in `templates/*.xml`, `README.md`, and `.github/CODEOWNERS`.
 2. **HTTPS-Only Desktop Surface:**
    * **KasmVNC (`kasmvnc/Dockerfile`):** Plain HTTP port `3000` must remain stripped from `/defaults/default.conf` and `/custom-cont-init.d/10-disable-http.sh`; only HTTPS `3001` may be exposed.
    * **noVNC (`novnc/Dockerfile`):** `ENV SECURE_CONNECTION="1"` and `ENV VNC_LOCALHOST_ONLY="1"` must remain baked into the image so port `5800` enforces TLS and external raw VNC (`5900`) stays closed.
