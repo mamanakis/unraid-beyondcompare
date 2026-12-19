@@ -37,7 +37,7 @@ Every Pull Request targeting `main` is governed by the **`main-branch-release-ga
 1. **Read-Only `development` Verification (`ci-pr-verify.yml` -> `_reusable-verify.yml`):**
    * Runs automatically on every `pull_request` and `merge_group` with **zero registry write credentials**.
    * **Fast Path (~10s):** PRs touching only documentation, issue/PR templates, or `templates/*.xml` validate XML well-formedness (`xmllint`), template security assertions, `build-lock.json` schema, and Trivy IaC rules without building Docker images.
-   * **Full Build Path:** PRs touching `build-lock.json`, `selkies/**`, `novnc/**`, `.trivyignore`, [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), or shared CI/build scripts and verification/release workflows build both variants locally (`push: false`, `load: true`), verify Scooter Software's GPG key fingerprint + `.deb` SHA-256, run post-build smoke tests, and scan both images with **Aqua Trivy** (PR reports are informational; releases separately gate fixable high/critical vulnerabilities and secrets).
+   * **Full Build Path:** PRs touching `build-lock.json`, `selkies/**`, `novnc/**`, `.trivyignore.yaml`, [`.github/SCOOTER_GPG_FPR`](.github/SCOOTER_GPG_FPR), or shared CI/build scripts and verification/release workflows build both variants locally (`push: false`, `load: true`), verify Scooter Software's GPG key fingerprint + `.deb` SHA-256, run post-build smoke tests, and scan both images with **Aqua Trivy** (PR reports are informational; releases separately gate fixable high/critical vulnerabilities and secrets).
    * Must pass the required status check **`PR verification gate`**.
 2. **Code Owner Review & Squash Merge (`CODEOWNERS`):**
    * Linear history is enforced (`Squash and merge`).
@@ -90,7 +90,7 @@ shellcheck -x --severity=warning scripts/*.sh .github/ci/*.sh \
   selkies/root/defaults/autostart selkies/root/usr/local/bin/*
 
 # 3. Run Trivy IaC / Dockerfile misconfiguration scan (if Trivy is installed)
-trivy config --ignorefile .trivyignore --severity CRITICAL,HIGH,MEDIUM --exit-code 1 .
+trivy config --ignorefile .trivyignore.yaml --severity CRITICAL,HIGH,MEDIUM --exit-code 1 .
 
 # 4. Verify GitHub Actions SHA pinning & version comments (if editing workflows)
 python3 .github/ci/check-workflows.py  # requires PyYAML

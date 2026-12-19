@@ -167,7 +167,7 @@ jobs:
           scan-ref: '.'
           format: 'table'
           severity: 'CRITICAL,HIGH,MEDIUM'
-          trivyignores: '.trivyignore'
+          trivyignores: '.trivyignore.yaml'
           exit-code: '1'
 
       - name: Determine whether full container build is required
@@ -190,7 +190,7 @@ jobs:
           if [ "$FORCE_FULL" != "true" ] && [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
             CHANGED=$(git diff --name-only --no-renames "$BASE_SHA" "$HEAD_SHA" -- 2>/dev/null || echo "build-lock.json")
-            if ! grep -Eq '^(build-lock\.json$|selkies/|novnc/|\.trivyignore$|\.gitattributes$|\.github/ci/|scripts/sync-beyondcompare-certs\.sh$|\.github/SCOOTER_GPG_FPR$|\.github/workflows/(_reusable-verify|_reusable-publish|ci-pr-verify|cd-release)\.yml$)' <<<"$CHANGED"; then
+            if ! grep -Eq '^(build-lock\.json$|selkies/|novnc/|\.trivyignore.yaml$|\.gitattributes$|\.github/ci/|scripts/sync-beyondcompare-certs\.sh$|\.github/SCOOTER_GPG_FPR$|\.github/workflows/(_reusable-verify|_reusable-publish|ci-pr-verify|cd-release)\.yml$)' <<<"$CHANGED"; then
               RUN_DOCKER="false"
               echo "PR modifies docs, templates, or non-build workflows only; static lint & Trivy IaC checks passed."
             fi
@@ -231,7 +231,7 @@ jobs:
           image-ref: 'local/beyondcompare:selkies'
           scanners: 'vuln,secret'
           format: 'table'
-          trivyignores: '.trivyignore'
+          trivyignores: '.trivyignore.yaml'
           skip-setup-trivy: true
           exit-code: '0'
 
@@ -243,7 +243,7 @@ jobs:
           scanners: 'vuln,secret'
           format: 'sarif'
           output: 'trivy-selkies.sarif'
-          trivyignores: '.trivyignore'
+          trivyignores: '.trivyignore.yaml'
           skip-setup-trivy: true
           exit-code: '0'
 
@@ -276,7 +276,7 @@ jobs:
           image-ref: 'local/beyondcompare:novnc'
           scanners: 'vuln,secret'
           format: 'table'
-          trivyignores: '.trivyignore'
+          trivyignores: '.trivyignore.yaml'
           skip-setup-trivy: true
           exit-code: '0'
 
@@ -288,7 +288,7 @@ jobs:
           scanners: 'vuln,secret'
           format: 'sarif'
           output: 'trivy-novnc.sarif'
-          trivyignores: '.trivyignore'
+          trivyignores: '.trivyignore.yaml'
           skip-setup-trivy: true
           exit-code: '0'
 

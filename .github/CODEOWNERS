@@ -5,6 +5,6 @@
 /novnc/Dockerfile @mamanakis
 /.gitattributes @mamanakis
 /.pinact.yaml @mamanakis
-/.trivyignore @mamanakis
+/.trivyignore.yaml @mamanakis
 /scripts/ @mamanakis
 /tests/ @mamanakis

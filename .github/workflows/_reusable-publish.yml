@@ -126,7 +126,7 @@ jobs:
           format: 'table'
           severity: 'CRITICAL'
           ignore-unfixed: true
-          trivyignores: '.trivyignore'
+          trivyignores: '.trivyignore.yaml'
           exit-code: '1'
 
       - name: Scan staged image with Trivy (Advisory report on HIGH)
@@ -138,7 +138,7 @@ jobs:
           format: 'table'
           severity: 'HIGH'
           ignore-unfixed: true
-          trivyignores: '.trivyignore'
+          trivyignores: '.trivyignore.yaml'
           skip-setup-trivy: true
           exit-code: '0'
 
