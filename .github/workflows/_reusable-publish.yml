@@ -148,6 +148,7 @@ jobs:
         with:
           image-ref: ${{ steps.registries.outputs.repo }}@${{ steps.stage.outputs.digest }}
           scanners: secret
+          trivyignores: '.trivyignore.yaml'
           skip-setup-trivy: true
           exit-code: '1'
 
