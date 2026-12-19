@@ -56,7 +56,6 @@ RUN set -eu; \
     apt-get -o APT::Update::Error-Mode=any update; \
     test ! -e /var/log.bak && test ! -L /var/log.bak || { echo "Unexpected /var/log.bak in base image." >&2; exit 1; }; \
     mv /var/log /var/log.bak; mkdir /var/log; \
-    apt-get -o APT::Update::Error-Mode=any upgrade -y --no-install-recommends; \
     touch /etc/default/bcompare; \
     if [ -n "$BC_VERSION" ]; then \
         work="$(mktemp -d)"; \
