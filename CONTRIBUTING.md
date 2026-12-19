@@ -66,7 +66,7 @@ All contributions must preserve the following invariants enforced by CI:
    * Authentication variables (`PASSWORD` on KasmVNC; `VNC_PASSWORD` on noVNC) must remain `Required="true"` and `Mask="true"`.
    * Keep `/config` defaults isolated per variant (`/mnt/user/appdata/beyondcompare-kasmvnc` vs. `/mnt/user/appdata/beyondcompare-novnc`).
 4. **Cryptographic Build Pinning & Variant Footprint:**
-   * Maintain `Signed-By` APT keyring scoping and explicit verification of Scooter Software's 40-character GPG fingerprint (`EC34ED227AFAE3F2B3C901B6C1A7237B88298120`) plus `.deb` SHA-256 verification.
+   * Maintain `Signed-By` APT keyring scoping and explicit verification of Scooter Software's 40-character GPG fingerprint (`8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2`) plus `.deb` SHA-256 verification.
    * Use `--no-install-recommends`, purge build-only tools where appropriate, clean `/var/lib/apt/lists/*`, and avoid adding heavy dependencies to `novnc/Dockerfile` (~300 MB target).
 5. **Hardened GitHub Actions Workflows (`.github/workflows/*.yml`):**
    * **Zero Script Injection:** Never interpolate `${{ ... }}` directly inside `run:` blocks—bind all GitHub contexts, inputs, and step outputs through `env:` variables first.
@@ -86,7 +86,7 @@ xmllint --noout templates/*.xml
 ! grep -Eq 'Target="/storage"[^>]*Mode="rw"' templates/*.xml
 
 # 2. Validate build-lock.json structure & pinned GPG fingerprint
-jq -e '.scooter_gpg_fingerprint == "EC34ED227AFAE3F2B3C901B6C1A7237B88298120"' build-lock.json
+jq -e '.scooter_gpg_fingerprint == "8484769E2BD4790BCFD3FD44EC34ED227AFAE3F2"' build-lock.json
 
 # 3. Run Trivy IaC / Dockerfile misconfiguration scan (if Trivy is installed)
 trivy config --ignorefile .trivyignore --severity CRITICAL,HIGH,MEDIUM --exit-code 1 .
