@@ -8,11 +8,11 @@
   "variants": {
     "kasmvnc": {
       "base_image": "ghcr.io/linuxserver/baseimage-kasmvnc:ubuntunoble",
-      "base_digest": "sha256:c6d902c207d6e4a66ca41ce36dda549cd58a5bc8d353468b24b0cf780eb528c8"
+      "base_digest": ""
     },
     "novnc": {
       "base_image": "jlesage/baseimage-gui:ubuntu-24.04-v4",
-      "base_digest": "sha256:de10bc7521db2d473042ca3d1b00fe38bc5081066f27ade57e6bc797bed55373"
+      "base_digest": ""
     }
   }
 }
