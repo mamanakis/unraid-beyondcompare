@@ -138,6 +138,7 @@ if [[ $rotate == true && $variant == novnc ]]; then
     phase='rotate and verify the serving certificate'
     mkdir "$scratch/source"
     for generation in 1 2; do
+        printf 'Installing noVNC TLS test generation %s.\n' "$generation"
         openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
             -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
             -keyout "$scratch/source/privkey.pem" -out "$scratch/source/fullchain.pem" >/dev/null 2>&1
@@ -147,8 +148,11 @@ if [[ $rotate == true && $variant == novnc ]]; then
             "LE_LIVE_DIR=$scratch/source" "TLS_CA_FILE=$scratch/source/fullchain.pem" \
             "TLS_LOCK_DIR=$scratch/lock" UNRAID_NOTIFY=/nonexistent \
             bash scripts/sync-beyondcompare-certs.sh
-        # Verify the updated certificate and chain independently over the published HTTPS socket.
-        curl -sS --max-time 5 --cacert "$scratch/source/fullchain.pem" -o /dev/null "$url"
+        # Verify host identity and the fresh trust anchor on the published socket.
+        # Use the same SNI as the synchronizer; never route through an env proxy.
+        host_port=${address##*:}
+        curl -q --noproxy '*' -fsS --max-time 5 --cacert "$scratch/source/fullchain.pem" \
+            --resolve "localhost:$host_port:127.0.0.1" -o /dev/null "https://localhost:$host_port/"
         printf 'TLS generation %s verified over HTTPS for %s\n' "$generation" "$variant"
     done
 fi
