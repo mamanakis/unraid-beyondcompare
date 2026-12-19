@@ -17,7 +17,7 @@ registry_digest() {
     error=$(cat "$tmp/error") || { rm -rf -- "$tmp"; return 1; }
     rm -rf -- "$tmp" || return 1
     # A generic 404, network error, or authorization failure is not a missing tag.
-    if grep -Eqi 'manifest unknown:|name unknown:|manifest unknown$|name unknown$' <<< "$error" &&
+    if grep -Eqi '(manifest|name) unknown(:|"?[[:space:]]*$)' <<< "$error" &&
        ! grep -Eqi 'unauthorized|denied|forbidden|no basic auth|credentials|authentication required' <<< "$error"; then
         return 3
     fi
